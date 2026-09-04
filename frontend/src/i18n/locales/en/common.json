@@ -64,6 +64,8 @@
     "UNLISTED": "Unlisted",
     "ARCHIVED": "Archived",
     "READY": "Ready",
+    "INVALID": "Invalid",
+    "MISSING": "Missing",
     "SUCCESS": "Success",
     "PROCESSING": "Processing",
     "PENDING": "Pending",

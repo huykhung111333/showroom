@@ -12,6 +12,9 @@ import { getProductEnvironmentId, normalizeProductEnvironmentConfig } from "./pr
 import { evaluateModelComplexity } from "./modelComplexity.js";
 import { normalizeProductConfigSnapshot } from "./configSnapshotVersioning.js";
 import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js";
+import { normalizeProductLightingConfig, validateProductLightingConfig } from "./productLightingConfig.js";
+import { validateProductExperienceConfig } from "./productExperienceConfig.js";
+import { isProductViewMode } from "../../../shared/productViewModes.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -54,13 +57,15 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
             : {}),
           ...nextConfig,
         });
+    assertValidProductLightingConfiguration(merged);
+    const listProjection = buildDraftListProjection(merged, existing);
 
     if (baseRevision != null) {
       // Conditional write: a concurrent save that already advanced the revision
       // makes this match 0 rows → the caller's edit is stale.
       const result = await client.productDraft.updateMany({
         where: { productId, revision: baseRevision },
-        data: { configSnapshot: merged, revision: { increment: 1 } },
+        data: { configSnapshot: merged, ...listProjection, revision: { increment: 1 } },
       });
       if (result.count === 0) {
         throw new ApiError(409, "Draft has changed since it was last loaded", {
@@ -73,19 +78,56 @@ export async function upsertDraft(productId, configPatch, { client = prisma, bas
 
     return client.productDraft.update({
       where: { productId },
-      data: { configSnapshot: merged, revision: { increment: 1 } },
+      data: { configSnapshot: merged, ...listProjection, revision: { increment: 1 } },
     });
   }
 
-  return client.productDraft.create({
-    data: {
-      id: randomUUID(),
-      productId,
-      configSnapshot: normalizeProductConfigSnapshot(normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {})),
-      revision: 1,
-      ...createPreviewToken(),
-    },
-  });
+  if (baseRevision != null && baseRevision !== 0) {
+    throw new ApiError(409, "Draft has changed since it was last loaded", {
+      code: "DRAFT_REVISION_CONFLICT",
+      currentRevision: 0,
+    });
+  }
+
+  const configSnapshot = normalizeProductConfigSnapshot(normalizeDraftEnvironment(configPatch && typeof configPatch === "object" ? configPatch : {}));
+  assertValidProductLightingConfiguration(configSnapshot);
+  try {
+    return await client.productDraft.create({
+      data: {
+        id: randomUUID(),
+        productId,
+        configSnapshot,
+        ...buildDraftListProjection(configSnapshot),
+        revision: 1,
+        ...createPreviewToken(),
+      },
+    });
+  } catch (error) {
+    // A competing first edit may have inserted the draft after our read. Do
+    // not turn that race into a last-write-wins create; surface the same
+    // revision conflict contract used by existing drafts.
+    if (baseRevision === 0 && error?.code === "P2002") {
+      const current = await client.productDraft.findUnique({ where: { productId } });
+      throw new ApiError(409, "Draft has changed since it was last loaded", {
+        code: "DRAFT_REVISION_CONFLICT",
+        currentRevision: current?.revision ?? 1,
+      });
+    }
+    throw error;
+  }
+}
+
+function buildDraftListProjection(configSnapshot, previous = {}) {
+  const name = typeof configSnapshot?.name === "string" ? configSnapshot.name.trim() : "";
+  const hasDescription = Object.prototype.hasOwnProperty.call(configSnapshot ?? {}, "description")
+    && (typeof configSnapshot.description === "string" || configSnapshot.description === null);
+
+  return {
+    listName: name || previous.listName || "",
+    ...(hasDescription
+      ? { listDescription: configSnapshot.description }
+      : { listDescription: previous.listDescription ?? null }),
+  };
 }
 
 export async function validateProductDraftForPublish(productId, actor, client = prisma, options = {}) {
@@ -95,10 +137,10 @@ export async function validateProductDraftForPublish(productId, actor, client = 
   });
   if (!product) throw new ApiError(404, "Product not found");
 
-  const config = (product.draft?.configSnapshot &&
+  const config = normalizeProductConfigSnapshot((product.draft?.configSnapshot &&
     typeof product.draft.configSnapshot === "object")
     ? product.draft.configSnapshot
-    : {};
+    : {});
 
   await assertProductDraftReferencesAccessible(
     actor,
@@ -113,6 +155,10 @@ export async function validateProductDraftForPublish(productId, actor, client = 
 
   const errors = [];
   const warnings = [];
+
+  errors.push(...validateProductViewMode(config.viewMode));
+  errors.push(...validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode }));
+  errors.push(...validateProductExperienceConfig(config.experienceConfig, config));
 
   errors.push(...validateSceneCollectionIds(config.gallery, {
     path: "gallery",
@@ -183,6 +229,35 @@ export async function validateProductDraftForPublish(productId, actor, client = 
         });
       }
     }
+  }
+
+  if (config.viewMode === "experience" && config.experienceConfig?.roomAssetId) {
+    const roomAsset = await client.asset.findUnique({
+      where: { id: config.experienceConfig.roomAssetId },
+      include: { tags: { select: { tag: true } } },
+    });
+    const roomIssue = getAssetPublishIssue(roomAsset, "MODEL", "experience room", {
+      field: "experienceConfig.roomAssetId",
+    });
+    if (roomIssue) {
+      errors.push(roomIssue.code.startsWith("PUBLIC_ASSET_")
+        ? roomIssue
+        : { ...roomIssue, code: "EXPERIENCE_ROOM_NOT_READY", field: "experienceConfig.roomAssetId" });
+    } else if (!roomAsset.tags.some(({ tag }) => tag === "PRODUCT_EXPERIENCE_ROOM")) {
+      errors.push({
+        code: "EXPERIENCE_ROOM_NOT_TAGGED",
+        field: "experienceConfig.roomAssetId",
+        message: "Experience room must be tagged for Product Experience",
+      });
+    }
+  }
+
+  if (config.introConfig?.enabled !== true || config.introConfig?.autoPlay !== true) {
+    errors.push({
+      code: "INTRO_ANIMATION_REQUIRED",
+      field: "introConfig",
+      message: "An enabled intro animation is required to publish",
+    });
   }
 
   const thumbnailAssetId = config.thumbnailAssetId ?? product.thumbnailAssetId;
@@ -555,8 +630,38 @@ export async function publishProductDraft(productId, actor, client = prisma) {
 }
 
 function normalizeDraftEnvironment(config) {
-  if (!("environmentConfig" in config)) return config;
-  return { ...config, environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig) };
+  const viewModeErrors = validateProductViewMode(config.viewMode);
+  const lightingErrors = validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode });
+  if (viewModeErrors.length || lightingErrors.length) {
+    throw new ApiError(400, "Invalid product lighting settings", {
+      validationErrors: [...viewModeErrors, ...lightingErrors],
+    });
+  }
+
+  const normalized = "environmentConfig" in config
+    ? { ...config, environmentConfig: normalizeProductEnvironmentConfig(config.environmentConfig) }
+    : config;
+  if (!("lightingConfig" in normalized)) return normalized;
+  return { ...normalized, lightingConfig: normalizeProductLightingConfig(normalized.lightingConfig) };
+}
+
+function assertValidProductLightingConfiguration(config) {
+  const viewModeErrors = validateProductViewMode(config?.viewMode);
+  const lightingErrors = validateProductLightingConfig(config?.lightingConfig, { viewMode: config?.viewMode });
+  const experienceErrors = validateProductExperienceConfig(config?.experienceConfig, config);
+  const errors = [...viewModeErrors, ...lightingErrors, ...experienceErrors];
+  if (errors.length) {
+    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: errors });
+  }
+}
+
+function validateProductViewMode(viewMode) {
+  if (viewMode === undefined || isProductViewMode(viewMode)) return [];
+  return [{
+    code: "INVALID_PRODUCT_VIEW_MODE",
+    field: "viewMode",
+    message: "View mode must be orbit, showcase, or experience",
+  }];
 }
 
 export async function preflightProductPublishAssets(productId, client = prisma) {
@@ -828,11 +933,11 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
 
   const newId = randomUUID();
   const baseConfig = source.draft?.configSnapshot ?? {};
-  const newConfig = {
+  const newConfig = normalizeProductConfigSnapshot({
     ...baseConfig,
     name,
     slug: undefined,
-  };
+  });
   return client.$transaction(async (tx) => {
     // The draft snapshot and Product relation are both copied and may diverge.
     // Validate independently so a valid snapshot cannot mask a cross-org
@@ -853,7 +958,7 @@ export async function duplicateProduct({ sourceProductId, name, actor, client = 
         createdByUserId: actor?.userId ?? null,
         environmentConfig: source.environmentConfig,
         floorConfig: source.floorConfig,
-        lightingConfig: source.lightingConfig,
+        lightingConfig: normalizeProductLightingConfig(source.lightingConfig),
         cameraConfig: source.cameraConfig,
         introConfig: source.introConfig,
       },
@@ -889,7 +994,7 @@ async function extractLiveFields(config, product, client = prisma) {
   if (config.thumbnailAssetId !== undefined) fields.thumbnailAssetId = config.thumbnailAssetId ?? null;
   if (config.environmentConfig !== undefined) fields.environmentConfig = normalizeProductEnvironmentConfig(config.environmentConfig);
   if (config.floorConfig !== undefined) fields.floorConfig = config.floorConfig ?? null;
-  if (config.lightingConfig !== undefined) fields.lightingConfig = config.lightingConfig ?? null;
+  if (config.lightingConfig !== undefined) fields.lightingConfig = normalizeProductLightingConfig(config.lightingConfig);
   if (config.cameraConfig !== undefined) fields.cameraConfig = config.cameraConfig ?? null;
   if (config.introConfig !== undefined) fields.introConfig = config.introConfig ?? null;
   fields.defaultColorId = config.defaultColorId ?? null;

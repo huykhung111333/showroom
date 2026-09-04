@@ -34,7 +34,6 @@ test("production manifest requires explicit read acknowledgement and an external
     "--expected-storage-fingerprint", `sha256:${"b".repeat(64)}`,
     "--expected-public-endpoint-fingerprint", `sha256:${"c".repeat(64)}`,
     "--expected-backend-revision", "backend-rev",
-    "--expected-backend-deployment-epoch", `sha256:${"d".repeat(64)}`,
     "--expected-worker-revision", "worker-rev",
   ];
   const parsed = parseArgs([
@@ -66,48 +65,14 @@ test("runtime bindings are credential-free and bind environment, database, stora
     R2_BUCKET_NAME: "showroom-staging-assets",
     R2_PUBLIC_BASE_URL: "https://showroom-staging-assets.example.workers.dev",
     RENDER_GIT_COMMIT: "backend-rev",
-    ASSET_PRESIGN_DEPLOYMENT_EPOCH: "11111111-1111-4111-8111-111111111111",
     ASSET_WORKER_REVISION: "worker-rev",
-    ASSET_DATABASE_GENERATION: "database-generation-one",
-  }, "22222222-2222-4222-8222-222222222222");
+  });
 
   assert.equal(bindings.environment, "staging");
   assert.match(bindings.databaseFingerprint, /^sha256:[a-f0-9]{64}$/);
   assert.match(bindings.storageFingerprint, /^sha256:[a-f0-9]{64}$/);
   assert.match(bindings.publicEndpointFingerprint, /^sha256:[a-f0-9]{64}$/);
   assert.equal(bindings.backendRevision, "backend-rev");
-  assert.match(bindings.backendDeploymentEpoch, /^sha256:[a-f0-9]{64}$/);
   assert.equal(bindings.workerRevision, "worker-rev");
   assert.doesNotMatch(JSON.stringify(bindings), /secret|account-id|showroom-staging-assets/);
-});
-
-test("database fingerprint requires and binds the persistent installation identity", () => {
-  const env = {
-    DATABASE_URL: "postgresql://user:secret@db.example/showroom?sslmode=require",
-    ASSET_DATABASE_GENERATION: "database-generation-one",
-  };
-  assert.equal(resolveRuntimeBindings(env).databaseFingerprint, null);
-  const first = resolveRuntimeBindings(env, "11111111-1111-4111-8111-111111111111");
-  const second = resolveRuntimeBindings(env, "22222222-2222-4222-8222-222222222222");
-  assert.match(first.databaseFingerprint, /^sha256:[a-f0-9]{64}$/);
-  assert.notEqual(first.databaseFingerprint, second.databaseFingerprint);
-  assert.notEqual(
-    resolveRuntimeBindings(env, "11111111-1111-4111-8111-111111111111", "1").databaseFingerprint,
-    resolveRuntimeBindings(env, "11111111-1111-4111-8111-111111111111", "2").databaseFingerprint,
-  );
-  assert.notEqual(
-    first.databaseFingerprint,
-    resolveRuntimeBindings({ ...env, ASSET_DATABASE_GENERATION: "database-generation-two" }, "11111111-1111-4111-8111-111111111111").databaseFingerprint,
-  );
-});
-
-test("Render instance identity rotates the deployment epoch even at the same revision", () => {
-  const base = {
-    RENDER_GIT_COMMIT: "same-revision",
-    ASSET_PRESIGN_DEPLOYMENT_EPOCH: "fallback-must-not-win",
-  };
-  const first = resolveRuntimeBindings({ ...base, RENDER_INSTANCE_ID: "instance-one" });
-  const second = resolveRuntimeBindings({ ...base, RENDER_INSTANCE_ID: "instance-two" });
-  assert.match(first.backendDeploymentEpoch, /^sha256:[a-f0-9]{64}$/);
-  assert.notEqual(first.backendDeploymentEpoch, second.backendDeploymentEpoch);
 });

@@ -3,11 +3,10 @@ import "dotenv/config";
 
 import { pathToFileURL } from "node:url";
 import { resolveRuntimeBindings } from "./generateAssetInventoryManifest.js";
-import { resolveAssetRuntimeBindingsFromDatabase } from "../src/lib/assetRuntimeBindings.js";
 
 const ENVIRONMENTS = new Set(["local", "staging", "production"]);
 
-export function parseSweepExecution(argv, env = process.env, runtimeBindings = resolveRuntimeBindings(env)) {
+export function parseSweepExecution(argv, env = process.env) {
   const execute = argv.includes("--execute");
   const targetEnvironment = env.TARGET_ENVIRONMENT?.trim() ?? "";
   const runtimeEnvironment = env.SHOWROOM_ENVIRONMENT?.trim() ?? "";
@@ -25,13 +24,12 @@ export function parseSweepExecution(argv, env = process.env, runtimeBindings = r
       throw new Error("Local sweep refuses a non-local DATABASE_URL");
     }
   } else {
-    const actual = runtimeBindings;
+    const actual = resolveRuntimeBindings(env);
     const expected = {
       databaseFingerprint: requireDigestArg(argv, "--expected-database-fingerprint"),
       storageFingerprint: requireDigestArg(argv, "--expected-storage-fingerprint"),
       publicEndpointFingerprint: requireDigestArg(argv, "--expected-public-endpoint-fingerprint"),
       backendRevision: requireArg(argv, "--expected-backend-revision"),
-      backendDeploymentEpoch: requireDigestArg(argv, "--expected-backend-deployment-epoch"),
       workerRevision: requireArg(argv, "--expected-worker-revision"),
     };
     if (Object.entries(expected).some(([key, value]) => actual[key] !== value)) {
@@ -46,29 +44,19 @@ export function parseSweepExecution(argv, env = process.env, runtimeBindings = r
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
-  const [
-    { default: prisma },
-    { storageProvider },
-    { runAssetUploadSessionSweep },
-    { pruneExpiredAssetPresignLeases },
-  ] = await Promise.all([
+  const options = parseSweepExecution(argv, env);
+  const [{ default: prisma }, { storageProvider }, { runAssetUploadSessionSweep }] = await Promise.all([
     import("../src/lib/prisma.js"),
     import("../src/lib/storageProvider.js"),
     import("../src/lib/assetUploadSessionSweeper.js"),
-    import("../src/lib/assetCleanupMaintenance.js"),
   ]);
 
   try {
-    const runtimeBindings = await resolveAssetRuntimeBindingsFromDatabase(prisma, env);
-    const options = parseSweepExecution(argv, env, runtimeBindings);
     const result = await runAssetUploadSessionSweep({
       client: prisma,
       storage: storageProvider,
       dryRun: !options.execute,
     });
-    const prunedPresignLeases = options.execute
-      ? (await pruneExpiredAssetPresignLeases(prisma)).count
-      : 0;
     const counts = summarize(result);
     console.log(JSON.stringify({
       event: "asset_upload_session_sweep",
@@ -77,7 +65,6 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       mode: options.execute ? "execute" : "dry-run",
       limit: result.limit,
       scanned: result.scanned,
-      prunedPresignLeases,
       counts,
       sampleSessionIds: [...result.expiry, ...result.reconciliation].slice(0, 10).map((item) => item.id),
     }));

@@ -36,7 +36,7 @@ async function loginAdmin(page, path = "/admin") {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);
   await page.getByLabel("Username").fill("testadmin");
-  await page.getByLabel("Password").fill("testpassword");
+  await page.locator('input[name="password"]').fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
 }
@@ -48,6 +48,68 @@ async function openEditor(page, productId) {
   await page.locator(".pe-skeleton-shell").waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
   await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
   await expect(page).toHaveTitle(/^Edit: .+ \| Showroom Admin$/);
+}
+
+const WORKSPACE_ITEM_BY_LEGACY_SECTION = {
+  Appearance: "Appearance",
+  Variants: "Variants",
+  Media: "Media",
+  Annotations: "Hotspots",
+  Presentation: "Introduction",
+};
+
+const WORKSPACE_CONTEXT_BY_ITEM = {
+  Model: "Product",
+  Variants: "Product",
+  Appearance: "3D space",
+  "View mode": "3D space",
+  Media: "Content",
+  Hotspots: "Content",
+  Introduction: "Content",
+};
+
+async function selectProductWorkspaceSection(page, _context, section) {
+  const item = WORKSPACE_ITEM_BY_LEGACY_SECTION[section] ?? section;
+  const context = WORKSPACE_CONTEXT_BY_ITEM[item];
+  const navigation = page.getByRole("navigation", { name: "Product editor workspaces" });
+  const contextTab = navigation.getByRole("tab", { name: context, exact: true });
+  if (await contextTab.isVisible()) {
+    if (await contextTab.getAttribute("aria-selected") !== "true") await contextTab.click();
+    await navigation.getByRole("button", { name: item, exact: true }).click();
+    return;
+  }
+
+  await navigation.locator(".pe-workspace-nav__compact-switcher--workspace .pe-workspace-nav__compact-switcher__trigger").click();
+  await page.locator("#product-editor-workspace-context-menu")
+    .getByRole("menuitem", { name: context, exact: true })
+    .click();
+  await navigation.locator(".pe-workspace-nav__compact-switcher--section .pe-workspace-nav__compact-switcher__trigger").click();
+  await page.locator("#product-editor-workspace-section-menu")
+    .getByRole("menuitem", { name: item, exact: true })
+    .click();
+}
+
+async function openPublishInspector(page) {
+  const releaseState = page.getByRole("button", { name: "Release state" });
+  if (await releaseState.getAttribute("aria-expanded") !== "true") {
+    await releaseState.click();
+  }
+}
+
+async function enableRequiredIntro(productId) {
+  const response = await fetch(`${BACKEND}/api/admin/products/${productId}/draft`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "x-admin-api-key": "test-admin-key" },
+    body: JSON.stringify({ config: { introConfig: { enabled: true, autoPlay: true } } }),
+  });
+  expect(response.ok).toBe(true);
+}
+
+async function openProductInfo(page) {
+  const editProductInfo = page.getByRole("button", { name: "Edit product information" });
+  if (await editProductInfo.count()) {
+    await editProductInfo.click();
+  }
 }
 
 /** POST /api/admin/products (create draft) using the test-only admin API key. */
@@ -70,10 +132,25 @@ async function fetchReadyModelAssetId() {
   });
   if (!res.ok) throw new Error(`Fetch ready model assets failed: ${res.status}`);
   const body = await res.json();
-  const items = Array.isArray(body) ? body : body.data ?? body.items ?? body.assets ?? [];
+  const items = body.data ?? [];
   if (!items.length) throw new Error("No READY model assets found in the seeded database");
   return items[0].id;
 }
+
+test("workspace navigation keeps tasks reachable and separates View mode", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  const workspaceNav = page.getByRole("navigation", { name: "Product editor workspaces" });
+  await expect(workspaceNav.locator(".pe-workspace-nav__contexts")).toBeVisible();
+
+  await expect(workspaceNav.locator(".pe-workspace-nav__compact-switcher--workspace")).toBeHidden();
+  await expect(workspaceNav.locator(".pe-workspace-nav__compact-switcher--section")).toBeHidden();
+  await selectProductWorkspaceSection(page, "Experience", "View mode");
+  await expect(page.getByRole("group", { name: "Public view mode" })).toBeVisible();
+
+  await selectProductWorkspaceSection(page, "Look", "Appearance");
+  await expect(page.getByRole("heading", { name: "Quick setup" })).toBeVisible();
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test 1: Editor shell loads and shows correct initial state
@@ -89,7 +166,7 @@ test("editor shell loads for a published product", async ({ page }, testInfo) =>
   const autosave = page.locator(".pe-autosave");
   await expect(autosave).toBeVisible();
 
-  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+  await openPublishInspector(page);
 
   // Version panel shows "Last published" (chair is published)
   await expect(page.locator(".pe-panel--version")).toContainText("Last published");
@@ -126,9 +203,32 @@ test("editor shell loads for a published product", async ({ page }, testInfo) =>
   });
 });
 
+test("product editor groups status and secondary header actions like the showroom editor", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  const topbar = page.locator(".pe-topbar");
+  await expect(topbar.getByRole("button", { name: "Preview draft" })).toHaveCount(0);
+  await expect(topbar.getByRole("button", { name: "Published viewer" })).toHaveCount(0);
+  await expect(topbar.getByRole("button", { name: "Save" })).toHaveCount(0);
+
+  await topbar.getByRole("button", { name: "Workspace status" }).click();
+  const status = page.getByRole("dialog", { name: "Workspace status" });
+  await expect(status).toContainText("Publish");
+  await expect(status).toContainText("Model");
+
+  await topbar.getByRole("button", { name: "More actions" }).click();
+  const secondaryActions = topbar.getByRole("group", { name: "More actions" });
+  await expect(secondaryActions.getByRole("button", { name: "Preview draft" })).toBeVisible();
+  await expect(secondaryActions.getByRole("button", { name: "Published viewer" })).toBeVisible();
+  await expect(secondaryActions.getByRole("button", { name: "Save" })).toBeVisible();
+
+  await expect(topbar.locator(".pe-topbar-left").getByRole("button", { name: "Open command palette" })).toBeVisible();
+  await expect(topbar.locator(".pe-topbar-left").getByRole("button", { name: "Keyboard shortcuts" })).toBeVisible();
+});
+
 test("catalog cover and gallery managers share the same two-pane modal layout", async ({ page }, testInfo) => {
   await openEditor(page, "chair");
-  await page.getByRole("tab", { name: "Media" }).click();
+  await selectProductWorkspaceSection(page, "Experience", "Media");
 
   await page.getByRole("button", { name: "Manage catalog cover" }).click();
   const coverDialog = page.getByRole("dialog", { name: "Choose catalog cover" });
@@ -165,7 +265,7 @@ test("new product draft without model shows MISSING_MODEL error and disables pub
   const publishBtn = page.locator(".pe-publish-btn");
   await expect(publishBtn).toBeDisabled();
 
-  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+  await openPublishInspector(page);
 
   // Checklist must list at least one error
   const errorItems = page.locator(".pe-checklist-item--error");
@@ -185,8 +285,8 @@ test("a freshly created product defaults to hotspot navigation enabled", async (
   const created = await createDraftViaApi("E2E New Product Nav Default");
   await openEditor(page, created.id);
 
-  await page.getByRole("tab", { name: "Annotations" }).click();
-  await expect(page.getByLabel("Enable Previous / Next navigation")).toBeChecked();
+  await selectProductWorkspaceSection(page, "Experience", "Annotations");
+  await expect(page.getByLabel("Enable visitor navigation")).toBeChecked();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -196,11 +296,9 @@ test("a freshly created product defaults to hotspot navigation enabled", async (
 test("revert to published restores a changed setting", async ({ page }) => {
   await openEditor(page, "chair");
 
-  // Switch to Appearance mode if not already there
-  const settingsTab = page.locator(".pe-mode-tab", { hasText: /appearance/i });
-  if (await settingsTab.count()) {
-    await settingsTab.click();
-  }
+  // Switch to Appearance workspace if not already there.
+  await selectProductWorkspaceSection(page, "Look", "Appearance");
+  await page.getByRole("button", { name: "Fine-tune lighting" }).click();
 
   // Find the floor color input and change it
   const floorColorInput = page.locator('input[type="color"]').first();
@@ -222,7 +320,7 @@ test("revert to published restores a changed setting", async ({ page }) => {
   await page.locator(".pe-autosave").filter({ hasText: /saved/i }).waitFor({ timeout: 10_000 }).catch(() => {});
 
   // Click Revert to published and confirm in the accessible app dialog.
-  await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+  await openPublishInspector(page);
   await page.locator(".pe-panel--version").getByRole("button", { name: /revert/i }).click();
   const revertResponsePromise = page.waitForResponse((response) => response.url().endsWith("/api/admin/products/chair/revert") && response.request().method() === "POST");
   await page.getByRole("dialog", { name: /revert the product draft/i }).getByRole("button", { name: /revert draft/i }).click();
@@ -252,10 +350,12 @@ test("fixing the blocking issues and clicking Publish succeeds", async ({ page }
   const modelAssetId = await fetchReadyModelAssetId();
   const created = await createDraftViaApi("E2E Successful Publish Test", { modelAssetId });
   try {
+    await enableRequiredIntro(created.id);
     await openEditor(page, created.id);
 
     // Model is already attached at creation, but slug is still missing — set it
     // via the "from name" generator in the Product Info form (RightPanel).
+    await openProductInfo(page);
     await page.getByRole("button", { name: /from name/i }).click();
 
     const publishBtn = page.locator(".pe-publish-btn");
@@ -266,7 +366,7 @@ test("fixing the blocking issues and clicking Publish succeeds", async ({ page }
     // Publish button shows its transient success state, then the version panel
     // reflects the new published timestamp.
     await expect(publishBtn).toContainText(/published/i, { timeout: 10_000 });
-    await page.getByRole("tablist", { name: "Inspector" }).getByRole("tab", { name: "Publish" }).click();
+    await openPublishInspector(page);
     await expect(page.locator(".pe-panel--version")).toContainText("Last published", { timeout: 10_000 });
   } finally {
     // This test publishes a real product; other e2e specs (e.g. public-routes.smoke.spec.js)
@@ -283,6 +383,56 @@ test("fixing the blocking issues and clicking Publish succeeds", async ({ page }
 // Test 4: Keyboard shortcut H switches to hotspot mode
 // ─────────────────────────────────────────────────────────────────────────────
 
+test("Daylight saves, publishes, and reloads as an Orbit-only product presentation", async ({ page }) => {
+  const modelAssetId = await fetchReadyModelAssetId();
+  const created = await createDraftViaApi("E2E Daylight Product", { modelAssetId });
+  try {
+    await enableRequiredIntro(created.id);
+
+    await openEditor(page, created.id);
+    await selectProductWorkspaceSection(page, "Product", "Model");
+    await openProductInfo(page);
+    await page.getByRole("button", { name: /from name/i }).click();
+    await selectProductWorkspaceSection(page, "Look", "Appearance");
+
+    const daylightPresentation = page.getByRole("group", { name: "Presentation" });
+    const daylightSave = page.waitForResponse((response) => (
+      response.url().endsWith(`/api/admin/products/${created.id}/draft`)
+      && response.request().method() === "PATCH"
+    ));
+    await daylightPresentation.getByRole("button", { name: "Daylight" }).click();
+    expect((await daylightSave).ok()).toBe(true);
+
+    await expect(daylightPresentation.getByRole("button", { name: "Daylight" })).toHaveAttribute("aria-pressed", "true");
+    await selectProductWorkspaceSection(page, "Look", "View mode");
+    const publicViewMode = page.getByRole("group", { name: "Public view mode" });
+    await expect(publicViewMode.getByRole("button", { name: "Showcase" })).toBeDisabled();
+    await expect(page.getByText("Choose Studio lighting before switching to Showcase view.")).toBeVisible();
+
+    const publishButton = page.locator(".pe-publish-btn");
+    await expect(publishButton).toBeEnabled({ timeout: 10_000 });
+    await publishButton.click();
+    await expect(publishButton).toContainText(/published/i, { timeout: 10_000 });
+
+    await page.reload();
+    await page.locator(".pe-topbar").waitFor({ state: "visible", timeout: 20_000 });
+    await selectProductWorkspaceSection(page, "Look", "Appearance");
+    await expect(page.getByRole("group", { name: "Presentation" }).getByRole("button", { name: "Daylight" })).toHaveAttribute("aria-pressed", "true");
+    await selectProductWorkspaceSection(page, "Look", "View mode");
+    await expect(page.getByRole("group", { name: "Public view mode" }).getByRole("button", { name: "Orbit" })).toHaveAttribute("aria-pressed", "true");
+
+    await page.goto(`/products/${created.id}/view`);
+    await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("group", { name: "Lighting" }).getByRole("button", { name: "Daylight" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "View mode" }).getByRole("button", { name: "Showcase" })).toBeDisabled();
+  } finally {
+    await fetch(`${BACKEND}/api/admin/products/${created.id}`, {
+      method: "DELETE",
+      headers: { "x-admin-api-key": "test-admin-key" },
+    });
+  }
+});
+
 test("keyboard shortcut H switches to hotspot mode", async ({ page }) => {
   await openEditor(page, "chair");
 
@@ -290,8 +440,7 @@ test("keyboard shortcut H switches to hotspot mode", async ({ page }) => {
   await page.locator(".pe-topbar").click();
   await page.keyboard.press("h");
 
-  // The hotspot mode tab should become active
-  await expect(page.locator(".pe-mode-tab--active")).toContainText(/annotations/i);
+  await expect(page.getByRole("region", { name: "Hotspots" })).toBeVisible();
 });
 
 test("dirty editor stays open when immediate autosave fails before navigation", async ({
@@ -325,8 +474,8 @@ test("dirty editor stays open when immediate autosave fails before navigation", 
 test("settings preset browser opens and shows empty state when no presets are configured", async ({ page }) => {
   await openEditor(page, "chair");
 
-  await page.locator(".pe-mode-tab").filter({ hasText: "Appearance" }).click();
-  await expect(page.getByText("Public view mode")).toBeVisible();
+  await selectProductWorkspaceSection(page, "Look", "Appearance");
+  await page.getByRole("button", { name: "Fine-tune lighting" }).click();
   await page.getByRole("button", { name: /Browse floor presets/i }).click();
 
   await expect(page.getByRole("dialog", { name: "Browse presets" })).toBeVisible();
@@ -336,24 +485,27 @@ test("settings preset browser opens and shows empty state when no presets are co
 test("editor header opens the draft preview workspace and canvas toolbar exposes contextual tools", async ({ page }) => {
   await openEditor(page, "chair");
 
-  const workspaceTabs = page.getByRole("tablist", { name: "Editor modes" });
-  await expect(workspaceTabs.getByRole("tab", { name: "Product" })).toBeVisible();
-  await expect(workspaceTabs.getByRole("tab", { name: "Appearance" })).toBeVisible();
+  const workspaceNav = page.getByRole("navigation", { name: "Product editor workspaces" });
+  await expect(workspaceNav.locator(".pe-workspace-nav__contexts")).toBeVisible();
+  await expect(workspaceNav.locator(".pe-workspace-nav__compact-switcher--workspace")).toBeHidden();
+  await expect(workspaceNav.locator(".pe-workspace-nav__compact-switcher--section")).toBeHidden();
 
   const toolbar = page.locator(".pe-canvas-toolbar");
   await expect(toolbar.getByRole("button", { name: "Reset view" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Open preview" })).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "Fullscreen" })).toHaveCount(0);
 
+  await selectProductWorkspaceSection(page, "Experience", "Annotations");
+  await page.locator(".pe-topbar").getByRole("button", { name: "More actions" }).click();
   await page.locator(".pe-topbar").getByRole("button", { name: /Preview draft/i }).click();
   await expect(page.getByText("Current draft")).toBeVisible();
   await expect(page.locator(".pe-topbar").getByRole("button", { name: /Exit preview/i })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Product editor workspaces" })).toHaveCount(0);
   await page.locator(".pe-topbar").getByRole("button", { name: /Exit preview/i }).click();
-
-  await workspaceTabs.getByRole("tab", { name: "Annotations" }).click();
-  await expect(toolbar.getByRole("button", { name: "Place hotspot on model" })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "Place hotspot on floor" })).toBeVisible();
-  const navigationToggle = page.getByText("Enable Previous / Next navigation").locator("..").getByRole("checkbox");
+  await expect(page.getByRole("region", { name: "Hotspots" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add hotspot" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Floor" })).toBeVisible();
+  const navigationToggle = page.getByLabel("Enable visitor navigation");
   const navigationWasEnabled = await navigationToggle.isChecked();
   if (!navigationWasEnabled) await navigationToggle.check();
   await expect(navigationToggle).toBeChecked();
@@ -363,23 +515,38 @@ test("editor header opens the draft preview workspace and canvas toolbar exposes
     await expect(navigationToggle).not.toBeChecked();
   }
 
-  await expect(workspaceTabs.getByRole("tab", { name: "Tour" })).toHaveCount(0);
+  await expect(workspaceNav.getByRole("button", { name: "Tour" })).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "Capture tour step from current view" })).toHaveCount(0);
 
-  await workspaceTabs.getByRole("tab", { name: "Presentation" }).click();
+  await selectProductWorkspaceSection(page, "Experience", "Presentation");
   await expect(toolbar.getByRole("button", { name: "Play intro preview" })).toBeVisible();
 
-  await workspaceTabs.getByRole("tab", { name: "Variants" }).click();
+  await selectProductWorkspaceSection(page, "Appearance", "Variants");
   await expect(toolbar.getByRole("button", { name: "Reset variant preview" })).toBeVisible();
+});
+
+test("leaving Annotations clears an armed hotspot tool before returning", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  await selectProductWorkspaceSection(page, "Experience", "Annotations");
+  await page.getByRole("button", { name: "Add hotspot" }).click();
+  await expect(page.locator(".pe-active-tool-context")).toBeVisible();
+
+  await selectProductWorkspaceSection(page, "Product", "Model");
+  await selectProductWorkspaceSection(page, "Experience", "Annotations");
+
+  await expect(page.getByRole("button", { name: "Add hotspot" })).not.toHaveClass(/is-active/);
+  await expect(page.getByRole("button", { name: "Cancel hotspot placement" })).toHaveCount(0);
 });
 
 test("editor exposes persistent inspector, resizable panels, focus canvas, and command palette", async ({ page }) => {
   await openEditor(page, "chair");
 
-  const inspectorTabs = page.getByRole("tablist", { name: "Inspector" });
-  await expect(inspectorTabs).toBeVisible();
-  await expect(inspectorTabs.getByRole("tab", { name: "Product" })).toBeVisible();
-  await expect(inspectorTabs.getByRole("tab", { name: "Publish" })).toBeVisible();
+  const inspector = page.getByRole("region", { name: "Inspector" });
+  await expect(inspector).toBeVisible();
+  await expect(page.getByRole("button", { name: "Release state" })).toBeVisible();
+  await openPublishInspector(page);
+  await expect(inspector.getByText("Publish Checklist")).toBeVisible();
   await expect(page.getByRole("separator", { name: "Resize workspace panel" })).toBeVisible();
   await expect(page.getByRole("separator", { name: "Resize inspector panel" })).toBeVisible();
   const leftSeparator = page.getByRole("separator", { name: "Resize workspace panel" });
@@ -397,7 +564,7 @@ test("editor exposes persistent inspector, resizable panels, focus canvas, and c
   await expect(palette).toBeVisible();
   await palette.getByRole("searchbox").fill("media");
   await palette.getByRole("option", { name: "Open Media" }).click();
-  await expect(page.getByRole("tab", { name: "Media" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Media" })).toBeVisible();
 
   await page.setViewportSize({ width: 1024, height: 720 });
   await expect(page.locator(".pe-center")).toBeVisible();
@@ -412,6 +579,24 @@ test("editor exposes persistent inspector, resizable panels, focus canvas, and c
 // the timeout logic with fake timers; this proves the real wall-clock
 // timeout actually fires in a real browser tab.
 // ─────────────────────────────────────────────────────────────────────────────
+
+test("command palette uses detailed rows and stays above editor overlays", async ({ page }) => {
+  await openEditor(page, "chair");
+
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Editor commands" });
+
+  await expect(palette).toBeVisible();
+  await expect(palette.getByRole("group", { name: "Workspaces" })).toBeVisible();
+  await expect(palette.getByRole("group", { name: "Actions" })).toBeVisible();
+  await expect(palette.locator(".pe-command-result__description").first()).toBeVisible();
+  expect(await palette.locator(".pe-command-result__description").first().evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeLessThan(12);
+  await expect(palette.locator(".pe-command-result__shortcut").first()).toBeVisible();
+  expect(await page.locator(".pe-command-backdrop").evaluate((element) => Number(getComputedStyle(element).zIndex))).toBeGreaterThan(1200);
+
+  await palette.getByRole("searchbox").fill("media library");
+  await expect(palette.getByRole("option", { name: /Open Media/ })).toBeVisible();
+});
 
 test("a never-settling model reaches failed within its budget and offers in-place retry, no reload", async ({
   page,

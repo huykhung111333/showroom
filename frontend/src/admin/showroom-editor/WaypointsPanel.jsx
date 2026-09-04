@@ -1,7 +1,7 @@
-import { AlertTriangle, Camera, ChevronDown, Eye, MapPin, Navigation, Plus, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Camera, ChevronDown, Eye, MapPin, Navigation, Plus, Star } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmDialog, InfoHint } from "../AdminCommon";
+import { InfoHint } from "../AdminCommon";
 import {
   MAX_EYE_HEIGHT,
   MAX_LOOK_SENSITIVITY,
@@ -16,18 +16,17 @@ import {
   getWalkSpeed,
   yawDegreesToDirection,
 } from "../../showroom-v2/roomGeometry";
-import { WAYPOINT_MARKER_SHAPES } from "../../showroom-v2/waypointNavigation";
+import { MARKER_APPEARANCE_PRESETS, WAYPOINT_MARKER_SHAPES, getMarkerAppearancePreset } from "../../showroom-v2/waypointNavigation";
+import { PanelNotice } from "./InspectorFields";
 
 export function WaypointsPanel({
   analysis,
-  getReferences,
   navigation,
   onArmPlacement,
   onCancelPlacement,
   onEyeHeight,
   onHover,
   onPreviewFromSpawn,
-  onRemove,
   onRoom,
   onSelect,
   onSetMode,
@@ -36,9 +35,9 @@ export function WaypointsPanel({
   placing,
   roomConfig,
   selectedWaypointId,
+  spaceType,
 }) {
   const { t } = useTranslation("showroomEditor");
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const waypoints = navigation?.waypoints ?? [];
   const active = navigation?.mode === "guided_waypoints";
   const unreachableIds = new Set(analysis?.unreachableIds ?? []);
@@ -81,12 +80,44 @@ export function WaypointsPanel({
         </div>
       </div>
 
+      {spaceType !== "BOUNDED_ROOM" && (
+        <section className="v2-lp-section" aria-labelledby="visitor-area-heading">
+          <div className="v2-lp-section-header">
+            <span id="visitor-area-heading">
+              {t("waypoints.visitorArea")}
+              <InfoHint text={t("showroomInspector.visitorAreaShapeHint")} />
+            </span>
+          </div>
+          <div className="v2-navigation-field-grid v2-navigation-field-grid--single">
+            <NavNumberField
+              label={t("showroomInspector.visitorRadius")}
+              value={roomConfig?.visitorRadius ?? 50}
+              min={0.5}
+              step={0.5}
+              onChange={(visitorRadius) => onRoom({ visitorRadius })}
+              hint={t("showroomInspector.visitorRadiusHint")}
+            />
+          </div>
+          <label className="v2-prop-group v2-visitor-area-shape">
+            <span>{t("showroomInspector.visitorAreaShape")}</span>
+            <select
+              name="visitor-area-shape"
+              value={roomConfig?.visitorShape ?? "square"}
+              onChange={(event) => onRoom({ visitorShape: event.target.value })}
+            >
+              <option value="square">{t("showroomInspector.square")}</option>
+              <option value="circle">{t("showroomInspector.circle")}</option>
+            </select>
+          </label>
+        </section>
+      )}
+
       {active ? (
         <>
           {!analysis?.entryWaypoint && (
-            <p className="v2-panel-msg v2-panel-msg--error">
+            <PanelNotice tone="error">
               {t("waypoints.setEntryWaypointWarning")}
-            </p>
+            </PanelNotice>
           )}
 
           <div className="v2-navigation-summary-grid">
@@ -98,7 +129,7 @@ export function WaypointsPanel({
 
           {placing && (
             <div className="v2-panel-search-row">
-              <p className="v2-panel-msg" style={{ flex: 1, padding: 0 }}>{t("waypoints.clickFloorToPlace")}</p>
+              <PanelNotice className="v2-waypoint-placement-notice" tone="info">{t("waypoints.clickFloorToPlace")}</PanelNotice>
               <button type="button" className="v2-toolbar-btn" onClick={onCancelPlacement}>{t("waypoints.cancel")}</button>
             </div>
           )}
@@ -141,15 +172,6 @@ export function WaypointsPanel({
                       </span>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="v2-tree-delete"
-                    aria-label={t("waypoints.deleteWaypoint")}
-                    title={t("waypoints.deleteWaypoint")}
-                    onClick={() => setConfirmDeleteId(waypoint.id)}
-                  >
-                    <Trash2 size={13} />
-                  </button>
                 </div>
               );
             })}
@@ -162,25 +184,6 @@ export function WaypointsPanel({
               </div>
             )}
           </div>
-          {confirmDeleteId && (() => {
-            const target = waypoints.find((item) => item.id === confirmDeleteId);
-            const references = getReferences?.(confirmDeleteId) ?? [];
-            return (
-              <ConfirmDialog
-                title={t("waypoints.removeWaypointTitle")}
-                description={
-                  references.length > 0
-                    ? t("waypoints.removeWaypointDescriptionWithRefs", { count: references.length, names: references.map((item) => item.label || item.id).join(", ") })
-                    : t("waypoints.removeWaypointDescription", { name: target?.label || t("waypoints.thisWaypoint") })
-                }
-                confirmLabel={t("waypoints.remove")}
-                confirmVariant="danger"
-                onConfirm={() => { onRemove?.(confirmDeleteId); setConfirmDeleteId(null); }}
-                onCancel={() => setConfirmDeleteId(null)}
-              />
-            );
-          })()}
-
           <CollapsibleGroup title={t("waypoints.markerDisplay")} summary={t("waypoints.markerDisplaySummary")}>
             <MarkerDisplayControls navigation={navigation} onUpdate={(patch) => onRoom({ navigation: { ...navigation, ...patch } })} />
           </CollapsibleGroup>
@@ -346,8 +349,27 @@ function SummaryPill({ label, tone = "neutral", value }) {
 function MarkerDisplayControls({ navigation, onUpdate }) {
   const { t } = useTranslation("showroomEditor");
   const fadeEnabled = navigation.markerDistanceFadeEnabled === true;
+  const activePreset = getMarkerAppearancePreset(navigation);
+
+  function applyPreset(presetId) {
+    const appearance = MARKER_APPEARANCE_PRESETS[presetId];
+    if (appearance) onUpdate(appearance);
+  }
+
   return (
     <div className="v2-navigation-display-settings">
+      <label className="v2-prop-group">
+        <span>{t("waypoints.markerPreset")}</span>
+        <select
+          value={activePreset ?? "custom"}
+          onChange={(event) => applyPreset(event.target.value.toUpperCase())}
+        >
+          <option value="subtle">{t("waypoints.markerPresetSubtle")}</option>
+          <option value="standard">{t("waypoints.markerPresetStandard")}</option>
+          <option value="prominent">{t("waypoints.markerPresetProminent")}</option>
+          {activePreset === null && <option value="custom">{t("waypoints.markerPresetCustom")}</option>}
+        </select>
+      </label>
       <div className="v2-toggle-row">
         <label className="v2-toggle">
           <input
@@ -403,6 +425,50 @@ function MarkerDisplayControls({ navigation, onUpdate }) {
           type="color"
           value={navigation.markerColor ?? "#facc15"}
           onChange={(event) => onUpdate({ markerColor: event.target.value })}
+        />
+      </label>
+      <label className="v2-prop-group">
+        <span>{t("waypoints.markerSize")}</span>
+        <input
+          type="number"
+          min={0.5}
+          max={2}
+          step={0.1}
+          value={Number(navigation.markerScale ?? 1)}
+          onChange={(event) => onUpdate({ markerScale: clamp(Number(event.target.value), 0.5, 2) })}
+        />
+      </label>
+      <label className="v2-prop-group">
+        <span>{t("waypoints.markerOpacity")}</span>
+        <input
+          type="number"
+          min={0.1}
+          max={1}
+          step={0.05}
+          value={Number(navigation.markerOpacity ?? 0.9)}
+          onChange={(event) => onUpdate({ markerOpacity: clamp(Number(event.target.value), 0.1, 1) })}
+        />
+      </label>
+      <label className="v2-prop-group">
+        <span>{t("waypoints.markerGlow")}</span>
+        <input
+          type="number"
+          min={0}
+          max={1}
+          step={0.05}
+          value={Number(navigation.markerGlowIntensity ?? 0.45)}
+          onChange={(event) => onUpdate({ markerGlowIntensity: clamp(Number(event.target.value), 0, 1) })}
+        />
+      </label>
+      <label className="v2-prop-group">
+        <span>{t("waypoints.markerPulse")}</span>
+        <input
+          type="number"
+          min={0}
+          max={0.3}
+          step={0.02}
+          value={Number(navigation.markerPulseIntensity ?? 0.08)}
+          onChange={(event) => onUpdate({ markerPulseIntensity: clamp(Number(event.target.value), 0, 0.3) })}
         />
       </label>
       <label className="v2-prop-group">

@@ -6,6 +6,7 @@ import {
   validateReleaseNotesResponse,
   validateShowroomCatalogResponse,
 } from "../api/responseValidation";
+import { normalizeShowroomAdaptiveQuality } from "../quality/showroomAdaptiveQuality.js";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
@@ -50,6 +51,7 @@ export function recordHotspotClick(productId, hotspotId) {
   }).catch(() => {});
 }
 
+
 // Fire-and-forget runtime-path analytics (count-only, no PII — see backend
 // tourRuntimeModeCounts.js). Never awaited by the caller and never throws;
 // a lost count must never surface as a viewer error. Backs Phase 5/G2's
@@ -66,7 +68,9 @@ export function recordTourRuntimeMode(productId, mode) {
 
 export async function fetchPublishedShowroom(slugOrId, previewToken, options = {}) {
   const query = previewToken ? `?preview=${encodeURIComponent(previewToken)}` : "";
-  return fetchPublicJson(`/showrooms/${encodeURIComponent(slugOrId)}${query}`, options);
+  return normalizeShowroomAdaptiveQuality(
+    await fetchPublicJson(`/showrooms/${encodeURIComponent(slugOrId)}${query}`, options),
+  );
 }
 
 export async function fetchPublishedShowrooms(options = {}) {

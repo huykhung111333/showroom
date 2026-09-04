@@ -38,7 +38,7 @@ const OCCLUSION_CHECK_INTERVAL_MS = 150;
 // maxDistance (T4.2, "distance" visibilityRule mode) fades the pin out by
 // camera distance. Opacity is written directly to the DOM node every frame
 // via a ref, not React state, so orbiting the camera never re-renders React.
-export function HotspotPin({ active = false, content = null, frameInterval = 1, label = "Hotspot", markerStyle, maxDistance = 0, onClick, position, variant = "pe" }) {
+export function HotspotPin({ active = false, content = null, frameInterval = 1, label = "Hotspot", markerStyle, maxDistance = 0, onClick, onPointerDown, position, variant = "pe" }) {
   const prefix = variant === "pv" ? "pv-hotspot-pin" : "pe-hotspot-pin";
   const { className, cssVars } = resolveHotspotPinStyle(markerStyle);
   const buttonRef = useRef(null);
@@ -95,14 +95,17 @@ export function HotspotPin({ active = false, content = null, frameInterval = 1, 
   });
 
   return (
-    <Html position={position} center>
+    <Html position={position} center zIndexRange={[9, 0]}>
       <button
         ref={buttonRef}
         type="button"
         aria-label={label}
         style={cssVars}
         className={`${prefix} ${className}${active ? " is-active" : ""}`}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          onPointerDown?.();
+        }}
         onClick={(event) => {
           event.stopPropagation();
           onClick?.();

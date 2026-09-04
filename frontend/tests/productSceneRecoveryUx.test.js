@@ -37,19 +37,11 @@ describe("Product Editor recovery UX (T6)", () => {
 });
 
 describe("Product Viewer recovery UX (T6)", () => {
-  it("exposes a lifecycle-controller retry action for the modes that have no other recovery path", () => {
+  it("uses the lifecycle-controller retry action in the full quick-view experience", () => {
     assert.match(viewerExperience, /handleRetryModel = useCallback\(\(\) => \{[\s\S]*?lifecycle\.retryResource\("model"\)/);
-    // quick-view intentionally does NOT get a second retry button here: it
-    // already has a working, E2E-tested retry story at the app level
-    // (PublicWebsite.jsx's retry() bumps a nonce and remounts the session),
-    // and duplicating it broke that exact test (two identically-labeled
-    // buttons, a Playwright strict-mode violation) — caught by a live E2E
-    // run, not by this file's own source-text assertions.
-    const quickViewOverlay = viewerExperience.slice(
-      viewerExperience.indexOf("{quickView && modelLoadError"),
-      viewerExperience.indexOf("{quickView && modelLoadError") + 800,
-    );
-    assert.doesNotMatch(quickViewOverlay, /handleRetryModel/);
+    assert.match(viewerExperience, /const quickViewFull = mode === "quick-view-full"/);
+    assert.match(viewerExperience, /const visitorExperience = mode === "public" \|\| quickViewFull/);
+    assert.doesNotMatch(viewerExperience, /\{quickView && modelLoadError/);
   });
 
   it("offers the same retry action inline in the full viewer's info panel warning", () => {

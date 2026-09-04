@@ -21,26 +21,29 @@ export function parseQueueReportArgs(argv) {
 // O3/OPS-002). No authored content or PII — just AssetPreviewJob's own
 // status/timestamp columns.
 export async function runPreviewQueueReport(prisma, now = new Date()) {
+  const asset = await collectJobMetrics(prisma.assetPreviewJob, now);
+  const showroom = prisma.showroomPreviewJob ? await collectJobMetrics(prisma.showroomPreviewJob, now) : null;
+  return showroom ? { ...asset, showroom } : asset;
+}
+
+async function collectJobMetrics(jobModel, now) {
   const [pendingCount, processingCount, oldestPending, failedLastHour] = await Promise.all([
-    prisma.assetPreviewJob.count({ where: { status: "PENDING" } }),
-    prisma.assetPreviewJob.count({ where: { status: "PROCESSING" } }),
-    prisma.assetPreviewJob.findFirst({
+    jobModel.count({ where: { status: "PENDING" } }),
+    jobModel.count({ where: { status: "PROCESSING" } }),
+    jobModel.findFirst({
       where: { status: "PENDING" },
       orderBy: { requestedAt: "asc" },
       select: { id: true, requestedAt: true },
     }),
-    prisma.assetPreviewJob.count({
+    jobModel.count({
       where: { status: "FAILED", completedAt: { gte: new Date(now.getTime() - 60 * 60_000) } },
     }),
   ]);
-
-  const oldestPendingJobAgeMs = oldestPending ? now.getTime() - oldestPending.requestedAt.getTime() : 0;
-
   return {
     queueDepth: pendingCount,
     processingCount,
     oldestPendingJobId: oldestPending?.id ?? null,
-    oldestPendingJobAgeMs,
+    oldestPendingJobAgeMs: oldestPending ? now.getTime() - oldestPending.requestedAt.getTime() : 0,
     failedLastHour,
   };
 }

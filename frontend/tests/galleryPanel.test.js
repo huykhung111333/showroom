@@ -21,7 +21,7 @@ describe("GalleryPanel asset purpose tags", () => {
   it("filters the image library picker by purpose tag, not the whole IMAGE pool", () => {
     assert.ok(
       panelSource.includes('tags: ["PRODUCT_GALLERY", "CAPTURE"]'),
-      "gallery/thumbnail picker must scope loadAdminAssets by purpose tag",
+      "gallery/thumbnail picker must scope the paginated asset query by purpose tag",
     );
   });
 
@@ -99,9 +99,9 @@ describe("GalleryPanel media overview", () => {
   });
 });
 
-describe("adminApi loadAdminAssets tags param", () => {
+describe("adminApi loadAdminAssetsPage tags param", () => {
   it("serializes an optional tags array into the query string", () => {
-    assert.ok(apiSource.includes("options.tags"), "loadAdminAssets must forward options.tags");
+    assert.ok(apiSource.includes("options.tags"), "loadAdminAssetsPage must forward options.tags");
   });
 });
 

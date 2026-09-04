@@ -29,6 +29,10 @@ describe("waypoint marker display controls field mapping", () => {
     assert.ok(panelSource.includes("hide_when_occluded"), "occlusion option must use hide_when_occluded");
     assert.ok(panelSource.includes("markerShape"), "must set markerShape");
     assert.ok(panelSource.includes("markerColor"), "must set markerColor");
+    assert.ok(panelSource.includes("markerScale"), "must set markerScale");
+    assert.ok(panelSource.includes("markerOpacity"), "must set markerOpacity");
+    assert.ok(panelSource.includes("markerGlowIntensity"), "must set markerGlowIntensity");
+    assert.ok(panelSource.includes("markerPulseIntensity"), "must set markerPulseIntensity");
     assert.ok(panelSource.includes("markerLightIntensity"), "must set markerLightIntensity");
   });
 
@@ -48,18 +52,18 @@ describe("waypoint marker display controls field mapping", () => {
   });
 
   it("marker color/shape/light appearance fields are actually consumed by the viewer", () => {
-    for (const field of ["markerColor", "markerShape", "markerLightIntensity"]) {
+    for (const field of ["markerColor", "markerShape", "markerScale", "markerOpacity", "markerGlowIntensity", "markerPulseIntensity", "markerLightIntensity"]) {
       assert.ok(viewerMarkerSource.includes(field), `viewer WaypointMarker must read ${field}`);
     }
   });
 
   it("applies the marker-shape glow policy before rendering the additive sprite", () => {
     assert.ok(viewerMarkerSource.includes("shouldRenderMarkerGlow(config)"));
-    assert.ok(viewerMarkerSource.includes("{renderGlow && ("));
+    assert.ok(viewerMarkerSource.includes("{renderGlow && glowIntensity > 0 && ("));
   });
 
-  it("editor marker previews color/shape for WYSIWYG (light intensity is runtime-only, not previewed)", () => {
-    for (const field of ["markerColor", "markerShape"]) {
+  it("editor marker previews the visitor-facing shape, color, scale, and opacity", () => {
+    for (const field of ["markerColor", "markerShape", "markerScale", "markerOpacity"]) {
       assert.ok(editorSource.includes(field), `editor EditorWaypointMarker must read ${field}`);
     }
   });

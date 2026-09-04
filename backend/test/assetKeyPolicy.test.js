@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isAssetStorageKeyAllowed, validateUploadDeclaration } from "../src/lib/assetRules.js";
 import { resolveAssetForKey } from "../src/lib/assetService.js";
-import { assetCreateSchema, assetUpdateSchema } from "../src/validation/assetSchemas.js";
+import { assetCreateSchema, assetPreviewRegenerateSchema, assetUpdateSchema } from "../src/validation/assetSchemas.js";
 
-test("Asset boundaries reserve profile-media and cleanup quarantine namespaces", () => {
+test("Asset boundaries reserve profile-media namespaces", () => {
   for (const key of [
-    "cleanup-quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb",
-    "Cleanup-Quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb",
     "user-content/avatars/user/avatar.webp",
     "user-content/avatar-uploads/user/upload/source",
   ]) {
@@ -26,7 +24,18 @@ test("Asset boundaries reserve profile-media and cleanup quarantine namespaces",
   assert.equal(isAssetStorageKeyAllowed("images/catalog/product.webp"), true);
 });
 
-test("canonical key resolver rejects reserved keys before database access", async () => {
+test("manual preview regeneration accepts only bounded composition overrides", () => {
+  assert.deepEqual(assetPreviewRegenerateSchema.parse({
+    renderProfile: { camera: { mode: "THREE_QUARTER_LEFT" }, background: { mode: "STUDIO_NEUTRAL" } },
+  }), {
+    renderProfile: { camera: { mode: "THREE_QUARTER_LEFT" }, background: { mode: "STUDIO_NEUTRAL" } },
+  });
+  assert.equal(assetPreviewRegenerateSchema.safeParse({
+    renderProfile: { camera: { mode: "VISITOR_CAMERA" } },
+  }).success, false);
+});
+
+test("canonical key resolver rejects profile media before database access", async () => {
   let databaseCalls = 0;
   const client = {
     asset: {
@@ -35,7 +44,7 @@ test("canonical key resolver rejects reserved keys before database access", asyn
     },
   };
   await assert.rejects(
-    () => resolveAssetForKey("cleanup-quarantine/00000000-0000-0000-0000-000000000000/models/recovery.glb", "MODEL", client),
+    () => resolveAssetForKey("user-content/avatars/user/avatar.webp", "IMAGE", client),
     (error) => error.status === 400,
   );
   assert.equal(databaseCalls, 0);

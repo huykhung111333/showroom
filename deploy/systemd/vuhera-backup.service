@@ -1,0 +1,13 @@
+[Unit]
+Description=Vuhera PostgreSQL backup
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/opt/vuhera/current/deploy/production/backup-db.sh
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+UMask=0077
+ExecStart=/opt/vuhera/current/deploy/production/backup-db.sh
+ExecStartPost=/opt/vuhera/current/deploy/production/prune-backups.sh

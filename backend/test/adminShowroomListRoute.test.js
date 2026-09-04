@@ -13,6 +13,7 @@ let server;
 let apiBaseUrl;
 const adminHeaders = { "x-admin-api-key": process.env.ADMIN_API_KEY };
 const showroomIds = [];
+const assetIds = [];
 
 before(async () => {
   server = startServer(0);
@@ -22,6 +23,7 @@ before(async () => {
 
 after(async () => {
   await prisma.showroom.deleteMany({ where: { id: { in: showroomIds } } });
+  await prisma.asset.deleteMany({ where: { id: { in: assetIds } } });
   await shutdownServer(server);
 });
 
@@ -56,6 +58,34 @@ test("admin showrooms list: q searches name and id", async () => {
 
   const byId = await (await admin(`/admin/showrooms?q=${id}&limit=10`)).json();
   assert.deepEqual(byId.data.map((s) => s.id), [id]);
+});
+
+test("admin showrooms list: missingPreview returns only showrooms without a thumbnail", async () => {
+  const suffix = randomUUID();
+  const missing = await createShowroom(`Missing preview-${suffix}`);
+  const ready = await createShowroom(`Ready preview-${suffix}`);
+  const thumbnail = await prisma.asset.create({
+    data: { key: `images/showroom-thumbnail-${suffix}.png`, kind: "IMAGE", status: "READY" },
+  });
+  assetIds.push(thumbnail.id);
+  await prisma.showroom.update({ where: { id: ready.id }, data: { thumbnailAssetId: thumbnail.id } });
+
+  const result = await admin(`/admin/showrooms?q=${encodeURIComponent(suffix)}&missingPreview=true&limit=10`);
+  assert.equal(result.status, 200);
+  const body = await result.json();
+  assert.deepEqual(body.data.map((showroom) => showroom.id), [missing.id]);
+});
+
+test("admin showrooms list: rejects an invalid missingPreview filter", async () => {
+  const result = await admin("/admin/showrooms?missingPreview=false&limit=10");
+  assert.equal(result.status, 400);
+});
+
+test("admin showrooms list: rejects invalid status and spaceType filters", async () => {
+  const invalidStatus = await admin("/admin/showrooms?status=NOT_A_STATUS&limit=1");
+  assert.equal(invalidStatus.status, 400);
+  const invalidSpaceType = await admin("/admin/showrooms?spaceType=NOT_A_SPACE&limit=1");
+  assert.equal(invalidSpaceType.status, 400);
 });
 
 test("admin showrooms list: sorts by an allowlisted column in either direction", async () => {

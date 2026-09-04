@@ -84,6 +84,21 @@ export function ActionMenu({ label, items }) {
       {open && (
         <div className="admin-action-menu__popover" role="menu">
           {items.map((item, index) => (
+            item.href ? (
+            <a
+              key={item.key ?? item.label}
+              ref={(el) => { itemRefs.current[index] = el; }}
+              role="menuitem"
+              className={`admin-action-menu__item${item.danger ? " admin-action-menu__item--danger" : ""}`}
+              href={item.href}
+              target={item.target ?? "_blank"}
+              rel={item.rel ?? "noreferrer"}
+              onClick={() => setOpen(false)}
+            >
+              {item.icon && <item.icon size={14} aria-hidden="true" />}
+              <span>{item.label}</span>
+            </a>
+            ) : (
             <button
               key={item.key ?? item.label}
               ref={(el) => { itemRefs.current[index] = el; }}
@@ -96,6 +111,7 @@ export function ActionMenu({ label, items }) {
               {item.icon && <item.icon size={14} aria-hidden="true" />}
               <span>{item.label}</span>
             </button>
+            )
           ))}
         </div>
       )}

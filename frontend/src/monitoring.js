@@ -109,6 +109,83 @@ export function recordProduct3dEvent(name, attributes = {}, value = null) {
   return true;
 }
 
+const SHOWROOM3D_EVENTS = new Set([
+  "showroom3d.asset_selection",
+  "showroom3d.post_processing",
+  "showroom3d.raycast",
+  "showroom3d.renderer_memory",
+  "showroom3d.scene_prepare",
+  "showroom3d.renderer_unavailable",
+  "showroom3d.renderer_tier",
+  "showroom3d.streaming",
+  "showroom3d.frame_time",
+]);
+const SHOWROOM3D_ATTRIBUTE_KEYS = new Set([
+  "bucket", "generation", "metric", "reason", "result", "stage", "tier",
+]);
+
+export function sanitizeShowroom3dAttributes(attributes = {}) {
+  return Object.fromEntries(
+    Object.entries(attributes)
+      .filter(([key, value]) => SHOWROOM3D_ATTRIBUTE_KEYS.has(key) && value != null)
+      .map(([key, value]) => [key, key === "generation"
+        ? opaqueAssetKey(value)
+        : String(value).slice(0, 64)]),
+  );
+}
+
+// Editor funnel events intentionally use only closed-vocabulary attributes.
+// In particular, they never contain showroom IDs, asset names/keys, URLs,
+// validation messages, or user-entered labels.
+const SHOWROOM_EDITOR_EVENTS = new Set([
+  "showroom_editor.opened",
+  "showroom_editor.ready",
+  "showroom_editor.first_asset_placed",
+  "showroom_editor.preview_entered",
+  "showroom_editor.validation",
+  "showroom_editor.publish",
+  "showroom_editor.recovery",
+  "showroom_editor.task_duration",
+]);
+const SHOWROOM_EDITOR_ATTRIBUTE_KEYS = new Set(["action", "reason", "result", "source"]);
+
+export function sanitizeShowroomEditorAttributes(attributes = {}) {
+  return Object.fromEntries(
+    Object.entries(attributes)
+      .filter(([key, value]) => SHOWROOM_EDITOR_ATTRIBUTE_KEYS.has(key) && value != null)
+      .map(([key, value]) => [key, String(value).slice(0, 64)]),
+  );
+}
+
+export function recordShowroomEditorEvent(name, attributes = {}, value = null) {
+  if (!SHOWROOM_EDITOR_EVENTS.has(name)) return false;
+  const safeAttributes = sanitizeShowroomEditorAttributes(attributes);
+  if (import.meta.env?.DEV) console.debug(`[showroom_editor] ${name}`, safeAttributes, value);
+  if (!monitoringEnabled) return true;
+  try {
+    Sentry.addBreadcrumb({ category: "showroom_editor", message: name, data: safeAttributes, level: "info" });
+    if (Number.isFinite(value)) {
+      Sentry.metrics.distribution(name, value, { unit: "millisecond", attributes: safeAttributes });
+    }
+  } catch {
+    // Observability must never make authoring fail, including when a provider
+    // SDK is partially initialized or rejects an event at runtime.
+  }
+  return true;
+}
+
+export function recordShowroom3dEvent(name, attributes = {}, value = null) {
+  if (!SHOWROOM3D_EVENTS.has(name)) return false;
+  const safeAttributes = sanitizeShowroom3dAttributes(attributes);
+  if (import.meta.env?.DEV) console.debug(`[showroom3d] ${name}`, safeAttributes, value);
+  if (!monitoringEnabled) return true;
+  Sentry.addBreadcrumb({ category: "showroom3d", message: name, data: safeAttributes, level: "info" });
+  if (Number.isFinite(value)) {
+    Sentry.metrics.distribution(name, value, { unit: "millisecond", attributes: safeAttributes });
+  }
+  return true;
+}
+
 /**
  * Observe GLB and HDR resource load times via PerformanceObserver.
  * Emits console.debug lines in development; sends metrics to Sentry when enabled.

@@ -18,24 +18,27 @@
  */
 
 import { createAdminClient } from "./lib/adminClient.js";
-import { getAssetItems } from "./lib/assetResponse.js";
-import { getEnvironmentItems } from "./lib/environmentResponse.js";
+import { collectAdminListPages, readAdminListEnvelope } from "./lib/adminListEnvelope.js";
+import { fetchWithTimeout } from "./lib/fetchWithTimeout.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "").replace(/\/+$/, "");
 const WORKER_URL = (process.env.WORKER_URL ?? "").replace(/\/+$/, "");
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME ?? "";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "";
+const TARGET_ENVIRONMENT = process.argv.find((argument) => argument.startsWith("--environment="))?.slice("--environment=".length) ?? "";
+const REQUEST_TIMEOUT_MS = Number(process.env.SMOKE_REQUEST_TIMEOUT_MS ?? 15_000);
+if (!Number.isFinite(REQUEST_TIMEOUT_MS) || REQUEST_TIMEOUT_MS <= 0) {
+  throw new Error("SMOKE_REQUEST_TIMEOUT_MS must be a positive number of milliseconds.");
+}
 const hasAdminCreds = Boolean(ADMIN_USERNAME && ADMIN_PASSWORD);
 // Release/production smoke sets this so a MISSING admin credential is a failure,
 // not a silent skip — the pipeline must not go green having exercised only the
 // public surface. Fork/branch runs without the secret leave it unset and still
 // skip transparently.
 const REQUIRE_ADMIN = process.env.SMOKE_REQUIRE_ADMIN === "1" || process.argv.includes("--require-admin");
-const REQUEST_TIMEOUT_MS = 20_000;
-const HEALTH_RETRY_ATTEMPTS = 12;
-const HEALTH_RETRY_DELAY_MS = 10_000;
+const smokeFetch = (url, options) => fetchWithTimeout(globalThis.fetch, url, options, REQUEST_TIMEOUT_MS);
 const { adminFetch } = hasAdminCreds
-  ? createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD })
+  ? createAdminClient({ apiBase: BACKEND_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD, fetchImpl: smokeFetch })
   : { adminFetch: null };
 
 let passed = 0;
@@ -58,7 +61,7 @@ function skip(label, reason) {
 }
 
 async function get(url, headers = {}) {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const res = await smokeFetch(url, { headers });
   const body = res.headers.get("content-type")?.includes("json")
     ? await res.json().catch(() => null)
     : await res.text().catch(() => null);
@@ -125,13 +128,18 @@ async function checkHealth() {
 
 async function checkProducts() {
   console.log("\n[products]");
-  const res = await get(`${BACKEND_URL}/api/products`);
-
-  if (res.status !== 200) { fail("GET /api/products → 200", `got ${res.status}`); return []; }
-  ok("GET /api/products → 200");
-
-  const items = res.body?.data;
-  if (!Array.isArray(items)) { fail("response uses catalog envelope", typeof items); return []; }
+  let items;
+  try {
+    items = await collectAdminListPages(async ({ limit, offset }) => {
+      const res = await get(`${BACKEND_URL}/api/products?limit=${limit}&offset=${offset}`);
+      if (res.status !== 200) throw new Error(`got ${res.status}`);
+      return readAdminListEnvelope(res.body, "public products");
+    }, { endpoint: "public products" });
+    ok("GET /api/products returns paginated envelope");
+  } catch (error) {
+    fail("GET /api/products → 200", error.message);
+    return [];
+  }
   if (items.length === 0) { fail("at least one product returned", "0 items"); return []; }
   ok(`product count: ${items.length}`);
 
@@ -148,13 +156,18 @@ async function checkProducts() {
 async function checkEnvironments() {
   console.log("\n[environments]");
   if (!hasAdminCreds) { skip("environment catalog", "ADMIN_USERNAME not set"); return; }
-  const res = await adminFetch("/api/admin/environments");
-
-  if (res.status !== 200) { fail("GET /api/admin/environments → 200", `got ${res.status}`); return; }
-  ok("GET /api/admin/environments → 200");
-
-  const items = getEnvironmentItems(res.body);
-  if (!Array.isArray(items)) { fail("environment response has an items array", typeof res.body); return; }
+  let items;
+  try {
+    items = await collectAdminListPages(async ({ limit, offset }) => {
+      const res = await adminFetch(`/api/admin/environments?limit=${limit}&offset=${offset}`);
+      if (!res.ok) throw new Error(`got ${res.status}`);
+      return res.body;
+    }, { endpoint: "environments" });
+    ok("GET /api/admin/environments returns paginated envelope");
+  } catch (error) {
+    fail("environment response uses list envelope", error.message);
+    return;
+  }
   ok(`environment count: ${items.length}`);
 
   const defaults = items.filter((e) => e.isDefault);
@@ -169,12 +182,18 @@ async function loadReadyAssets() {
   if (!hasAdminCreds) return null;
   console.log("\n[admin-assets]");
 
-  const res = await adminFetch("/api/admin/assets?status=READY&limit=50");
-
-  if (res.status !== 200) { fail("GET /api/admin/assets?status=READY → 200", `got ${res.status}`); return null; }
-
-  const items = getAssetItems(res.body);
-  if (!Array.isArray(items)) { fail("admin assets response is array", typeof items); return null; }
+  let items;
+  try {
+    items = await collectAdminListPages(async ({ limit, offset }) => {
+      const res = await adminFetch(`/api/admin/assets?status=READY&limit=${limit}&offset=${offset}`);
+      if (!res.ok) throw new Error(`got ${res.status}`);
+      return res.body;
+    }, { endpoint: "READY assets", limit: 50 });
+    ok("GET /api/admin/assets?status=READY returns paginated envelope");
+  } catch (error) {
+    fail("admin assets response uses list envelope", error.message);
+    return null;
+  }
 
   const models = items.filter((a) => a.kind === "MODEL");
   const hdrs   = items.filter((a) => a.kind === "HDR");
@@ -265,12 +284,21 @@ async function main() {
     console.error("ERROR: BACKEND_URL is required.\n  e.g. BACKEND_URL=https://showroom-api-gzdy.onrender.com node scripts/smoke-read.js");
     process.exit(1);
   }
+  if (TARGET_ENVIRONMENT && TARGET_ENVIRONMENT !== "staging") {
+    console.error("ERROR: smoke-read only accepts --environment=staging when an environment guard is requested.");
+    process.exit(1);
+  }
+  if (TARGET_ENVIRONMENT === "staging") {
+    assertSafeStagingOrigin(BACKEND_URL, "BACKEND_URL");
+    assertSafeStagingOrigin(WORKER_URL, "WORKER_URL");
+  }
 
   console.log(`smoke-read — ${new Date().toISOString()}`);
   console.log(`  BACKEND_URL : ${BACKEND_URL}`);
   console.log(`  WORKER_URL  : ${WORKER_URL || "(not set — Worker checks skipped)"}`);
   console.log(`  ADMIN_USERNAME: ${ADMIN_USERNAME ? "[set]" : "(not set — admin checks skipped)"}`);
   console.log(`  REQUIRE_ADMIN : ${REQUIRE_ADMIN ? "yes (admin checks are mandatory)" : "no"}`);
+  console.log(`  Request timeout: ${REQUEST_TIMEOUT_MS}ms`);
 
   if (REQUIRE_ADMIN && !hasAdminCreds) {
     console.error(
@@ -305,3 +333,26 @@ main().catch((err) => {
   console.error(`Unhandled error: ${err.message}`);
   process.exit(1);
 });
+
+function assertSafeStagingOrigin(value, name) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} must be a valid non-production staging HTTP(S) origin.`);
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol)
+    || url.username
+    || url.password
+    || url.pathname !== "/"
+    || url.search
+    || url.hash
+    || /production|(^|[.-])prod([.-]|$)|showroom-api-gzdy\.onrender\.com|showroom-production-assets/i.test(url.hostname)
+  ) {
+    throw new Error(`${name} must be a non-production staging origin without path, credentials, query, or fragment.`);
+  }
+  if (!/(^|[.-])(staging|stage|preview|test|dev)([.-]|$)/i.test(url.hostname)) {
+    throw new Error(`${name} must include an explicit staging hostname label.`);
+  }
+}

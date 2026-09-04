@@ -26,6 +26,8 @@ import { computeDraftHash, createReview, listReviewsForTarget, markStaleIfDraftC
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { createPreviewToken, rotatePreviewToken } from "../lib/previewTokenService.js";
 import { resolveProductEnvironmentConfig } from "../lib/productEnvironmentService.js";
+import { resolveProductExperienceConfig } from "../lib/productExperienceService.js";
+import { normalizeProductConfigSnapshot } from "../lib/configSnapshotVersioning.js";
 
 const router = express.Router();
 router.use(requireAdminApiKeyForAllMethods);
@@ -41,7 +43,9 @@ const patchDraftSchema = z
   .object({
     config: z.record(z.unknown()),
     // Optional optimistic-concurrency guard: the revision the client last saw.
-    baseRevision: z.number().int().min(1).optional(),
+  // Revision 0 is the explicit "no draft yet" version used by the compact
+  // product-list editor. It makes first-draft creation conditional as well.
+  baseRevision: z.number().int().min(0).optional(),
   })
   .strict();
 
@@ -183,7 +187,7 @@ router.post(
         data: {
           id: randomUUID(),
           productId: id,
-          configSnapshot: {
+          configSnapshot: normalizeProductConfigSnapshot({
             name: body.name,
             // Phase 5/G3: new products default to ordered hotspot navigation,
             // not the retired guided-tour engine. This is set here, at the
@@ -196,7 +200,7 @@ router.post(
               modelKey: modelAsset.key,
               modelUrl: storageProvider.resolvePublicUrl(modelAsset.key, req),
             } : {}),
-          },
+          }),
           ...createPreviewToken(),
         },
       });
@@ -232,21 +236,29 @@ router.get(
       { allowMissingForSystem: true },
     );
 
-    const draftSnapshot = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+    const draftSource = product.draft?.configSnapshot && typeof product.draft.configSnapshot === "object"
+      ? normalizeProductConfigSnapshot(product.draft.configSnapshot)
+      : null;
+    const draftSnapshot = draftSource
       ? {
-          ...product.draft.configSnapshot,
-          environmentConfig: await resolveProductEnvironmentConfig(req, product.draft.configSnapshot.environmentConfig),
-          gallery: await serializeGalleryItems(req, product.draft.configSnapshot.gallery),
+          ...draftSource,
+          environmentConfig: await resolveProductEnvironmentConfig(req, draftSource.environmentConfig),
+          experienceConfig: await resolveProductExperienceConfig(req, draftSource),
+          gallery: await serializeGalleryItems(req, draftSource.gallery),
         }
       : null;
 
     const rawPublishedSnapshot = product.publishedConfig?.configSnapshot ??
       (product.publishedAt ? buildPublishedSnapshotFromProduct(product) : null);
-    const publishedSnapshot = rawPublishedSnapshot && typeof rawPublishedSnapshot === "object"
+    const publishedSource = rawPublishedSnapshot && typeof rawPublishedSnapshot === "object"
+      ? normalizeProductConfigSnapshot(rawPublishedSnapshot)
+      : null;
+    const publishedSnapshot = publishedSource
       ? {
-          ...rawPublishedSnapshot,
-          environmentConfig: await resolveProductEnvironmentConfig(req, rawPublishedSnapshot.environmentConfig),
-          gallery: await serializeGalleryItems(req, rawPublishedSnapshot.gallery),
+          ...publishedSource,
+          environmentConfig: await resolveProductEnvironmentConfig(req, publishedSource.environmentConfig),
+          experienceConfig: await resolveProductExperienceConfig(req, publishedSource),
+          gallery: await serializeGalleryItems(req, publishedSource.gallery),
         }
       : null;
 

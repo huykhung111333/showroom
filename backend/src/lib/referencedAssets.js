@@ -16,6 +16,9 @@ export function collectProductAssetReferences(config) {
 
   if (source.modelAssetId) refs.push({ assetId: String(source.modelAssetId), key: null, purpose: "model" });
   if (source.thumbnailAssetId) refs.push({ assetId: String(source.thumbnailAssetId), key: null, purpose: "thumbnail" });
+  if (source.experienceConfig?.roomAssetId) {
+    refs.push({ assetId: String(source.experienceConfig.roomAssetId), key: null, purpose: "experienceRoom" });
+  }
 
   for (const item of Array.isArray(source.gallery) ? source.gallery : []) {
     if (!item || typeof item !== "object") continue;
@@ -87,6 +90,7 @@ function assertReferenceUsableForPurpose(ref, asset, destinationOrgId) {
   if (!usable) throw referenceNotAvailable();
 
   if (ref.purpose === "model" && asset.kind !== "MODEL") throw referenceNotAvailable();
+  if (ref.purpose === "experienceRoom" && asset.kind !== "MODEL") throw referenceNotAvailable();
   if (ref.purpose === "gallery" && asset.kind !== "IMAGE") throw referenceNotAvailable();
 }
 

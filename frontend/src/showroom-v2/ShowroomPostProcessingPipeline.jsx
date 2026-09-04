@@ -14,6 +14,8 @@ import { createGtaoVisibilityController } from "./postProcessingVisibility";
 import { resolveComposerSamples } from "./showroomPostProcessingPolicy";
 
 export function ShowroomPostProcessingPipeline({
+  onFailure,
+  onPrepared,
   settings,
 }) {
   const { camera, gl, invalidate, scene, size } = useThree();
@@ -21,18 +23,27 @@ export function ShowroomPostProcessingPipeline({
   const pipelineRef = useRef(null);
 
   useEffect(() => {
-    const pipeline = createPipeline({
-      camera,
-      gl,
-      scene,
-      settings,
-      size: { height, width },
-    });
-    pipelineRef.current = pipeline;
-    invalidate();
+    let pipeline = null;
+    try {
+      pipeline = createPipeline({
+        camera,
+        gl,
+        scene,
+        settings,
+        size: { height, width },
+      });
+      pipelineRef.current = pipeline;
+      // Allocate render targets and compile the pass while the loading gate is
+      // still visible, rather than making the first visitor interaction pay it.
+      pipeline.composer.render(0);
+      onPrepared?.();
+      invalidate();
+    } catch {
+      onFailure?.();
+    }
     return () => {
       pipelineRef.current = null;
-      disposePipeline(pipeline);
+      if (pipeline) disposePipeline(pipeline);
     };
   }, [
     camera,
@@ -41,6 +52,8 @@ export function ShowroomPostProcessingPipeline({
     scene,
     settings,
     height,
+    onFailure,
+    onPrepared,
     width,
   ]);
 

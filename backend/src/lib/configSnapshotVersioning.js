@@ -14,8 +14,10 @@
 // register a step here instead of inventing another ad-hoc dual-read-only
 // migration (the pattern Guided Tour → Hotspot Navigation had to use).
 
-export const PRODUCT_CONFIG_SCHEMA_VERSION = 1;
-export const SHOWROOM_CONFIG_SCHEMA_VERSION = 3;
+import { normalizeProductLightingConfig } from "./productLightingConfig.js";
+
+export const PRODUCT_CONFIG_SCHEMA_VERSION = 7;
+export const SHOWROOM_CONFIG_SCHEMA_VERSION = 5;
 export const SHOWROOM_CONFIG_MIN_WRITE_SCHEMA_VERSION = 2;
 
 const DEFAULT_SHOWROOM_POST_PROCESSING = Object.freeze({
@@ -34,6 +36,35 @@ const DEFAULT_SHOWROOM_POST_PROCESSING = Object.freeze({
 
 const PRODUCT_UPGRADES = {
   0: (snapshot) => snapshot,
+  // v2 makes Product lighting explicit. A missing legacy lightingConfig keeps
+  // the established studio presentation while removing accidental runtime
+  // fields such as public HDR URLs from snapshots.
+  1: (snapshot) => ({
+    ...snapshot,
+    lightingConfig: normalizeProductLightingConfig(snapshot?.lightingConfig),
+  }),
+  // v3 narrows Daylight to directions that reach the fixed rear-window
+  // opening. Existing v2 drafts and published configs converge safely on read.
+  2: (snapshot) => ({
+    ...snapshot,
+    lightingConfig: normalizeProductLightingConfig(snapshot?.lightingConfig),
+  }),
+  // v4 recorded a procedural Daylight room skin. Keep this reader step so
+  // interrupted v3 rollouts remain legible before v5 retires the feature.
+  3: (snapshot) => (
+    snapshot
+  ),
+  // v5 replaces the fixed procedural room with the asset-backed Experience
+  // mode. Legacy skins intentionally collapse back to ordinary Orbit; room
+  // URLs are response-only and must never become persisted configuration.
+  4: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
+  // v6 adds persisted authoring preferences for collision-aware Experience
+  // camera rotation. Legacy rooms stay usable with the safe automatic mode.
+  5: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
+  // v7 adds an explicit product-to-room grounding preference. Existing
+  // authored transforms remain manual so opening a legacy product cannot
+  // unexpectedly move it; new room selections opt into auto grounding.
+  6: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
 };
 
 const SHOWROOM_UPGRADES = {
@@ -88,6 +119,24 @@ const SHOWROOM_UPGRADES = {
       },
     };
   },
+  3: (snapshot) => ({
+    ...snapshot,
+    exteriorConfig: snapshot?.exteriorConfig && typeof snapshot.exteriorConfig === "object"
+      ? snapshot.exteriorConfig
+      : {
+        enabled: false,
+        preset: "city",
+        timeOfDay: "day",
+        rotation: 0,
+        horizon: 0,
+        motion: "still",
+        motionSpeed: 0.35,
+      },
+  }),
+  // v5 adds an opt-in relationship between the directional key light and the
+  // visible exterior sun. Existing snapshots deliberately remain unsynchronised
+  // so publishing or opening them cannot alter their established appearance.
+  4: (snapshot) => snapshot,
 };
 
 function normalize(snapshot, upgrades, currentVersion) {
@@ -117,13 +166,32 @@ function projectShowroomSnapshotToV2(snapshot) {
     dirShadowBlurSamples: _dirShadowBlurSamples,
     localLights: _localLights,
     postProcessing: _postProcessing,
+    sun: _sun,
     ...v2LightingConfig
   } = lightingConfig;
+  const { exteriorConfig: _exteriorConfig, ...v2Snapshot } = snapshot;
   return {
-    ...snapshot,
+    ...v2Snapshot,
     lightingConfig: v2LightingConfig,
     schemaVersion: 2,
   };
+}
+
+function projectShowroomSnapshotToV3(snapshot) {
+  const lightingConfig = snapshot?.lightingConfig && typeof snapshot.lightingConfig === "object"
+    ? snapshot.lightingConfig
+    : {};
+  const { sun: _sun, ...v3LightingConfig } = lightingConfig;
+  const { exteriorConfig: _exteriorConfig, ...v3Snapshot } = snapshot;
+  return { ...v3Snapshot, lightingConfig: v3LightingConfig, schemaVersion: 3 };
+}
+
+function projectShowroomSnapshotToV4(snapshot) {
+  const lightingConfig = snapshot?.lightingConfig && typeof snapshot.lightingConfig === "object"
+    ? snapshot.lightingConfig
+    : {};
+  const { sun: _sun, ...v4LightingConfig } = lightingConfig;
+  return { ...snapshot, lightingConfig: v4LightingConfig, schemaVersion: 4 };
 }
 
 export function resolveShowroomConfigWriteSchemaVersion(env = process.env) {
@@ -143,7 +211,62 @@ export function resolveShowroomConfigWriteSchemaVersion(env = process.env) {
 }
 
 export function normalizeProductConfigSnapshot(snapshot) {
-  return normalize(snapshot, PRODUCT_UPGRADES, PRODUCT_CONFIG_SCHEMA_VERSION);
+  const normalized = normalize(snapshot, PRODUCT_UPGRADES, PRODUCT_CONFIG_SCHEMA_VERSION);
+  // Preserve a future writer's payload untouched during rollback, matching the
+  // generic normalizer's no-downgrade guarantee.
+  return normalized.schemaVersion > PRODUCT_CONFIG_SCHEMA_VERSION
+    ? normalized
+    : normalizeProductExperienceSnapshot(normalized);
+}
+
+function normalizeProductExperienceSnapshot(snapshot) {
+  const source = snapshot && typeof snapshot === "object" ? snapshot : {};
+  const { roomSkinId: _roomSkinId, experienceConfig, ...withoutRoomSkin } = source;
+  if (!experienceConfig || typeof experienceConfig !== "object" || Array.isArray(experienceConfig)) {
+    return withoutRoomSkin;
+  }
+  const {
+    roomAsset: _roomAsset,
+    roomPublicUrl: _roomPublicUrl,
+    roomUrl: _roomUrl,
+    ...persistedExperienceConfig
+  } = experienceConfig;
+  return {
+    ...withoutRoomSkin,
+    experienceConfig: {
+      ...persistedExperienceConfig,
+      productTransform: normalizeProductExperienceTransform(persistedExperienceConfig.productTransform),
+      cameraSafety: normalizeExperienceCameraSafety(persistedExperienceConfig.cameraSafety),
+    },
+  };
+}
+
+function normalizeProductExperienceTransform(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const vector = (key, fallback) => Array.isArray(source[key]) && source[key].length === 3 && source[key].every(Number.isFinite)
+    ? [...source[key]]
+    : fallback;
+  return {
+    groundingMode: source.groundingMode === "auto" ? "auto" : "manual",
+    position: vector("position", [0, 0, 0]),
+    rotation: vector("rotation", [0, 0, 0]),
+    scale: vector("scale", [1, 1, 1]),
+  };
+}
+
+function normalizeExperienceCameraSafety(value) {
+  const rotationMode = ["auto", "free", "custom"].includes(value?.rotationMode) ? value.rotationMode : "auto";
+  const custom = value?.custom ?? {};
+  const number = (key, min, max, fallback) => Number.isFinite(custom[key]) && custom[key] >= min && custom[key] <= max ? custom[key] : fallback;
+  return {
+    rotationMode,
+    custom: {
+      leftDegrees: number("leftDegrees", 0, 180, 180),
+      rightDegrees: number("rightDegrees", 0, 180, 180),
+      minPolarDegrees: number("minPolarDegrees", 0, 87, 0),
+      maxPolarDegrees: number("maxPolarDegrees", 1, 88, 88),
+    },
+  };
 }
 
 export function normalizeShowroomConfigSnapshot(snapshot) {
@@ -157,17 +280,43 @@ export function prepareShowroomConfigSnapshotForWrite(
     writeSchemaVersion = resolveShowroomConfigWriteSchemaVersion(),
   } = {},
 ) {
-  const normalized = normalizeShowroomConfigSnapshot(snapshot);
+  const normalized = normalizeShowroomConfigSnapshot(stripShowroomRuntimeFields(snapshot));
   if (writeSchemaVersion === SHOWROOM_CONFIG_SCHEMA_VERSION) return normalized;
-  // A rollback pin stops introducing v3 rows; it must never down-migrate a
-  // snapshot that was already persisted as v3 and then edited.
+  // A rollback pin stops introducing newer rows; it must never down-migrate a
+  // snapshot that was already persisted by a newer writer and then edited.
   if (
-    writeSchemaVersion === 2
+    writeSchemaVersion < SHOWROOM_CONFIG_SCHEMA_VERSION
     && Number.isInteger(storedSchemaVersion)
-    && storedSchemaVersion >= SHOWROOM_CONFIG_SCHEMA_VERSION
+    && storedSchemaVersion > writeSchemaVersion
   ) {
     return normalized;
   }
   if (writeSchemaVersion === 2) return projectShowroomSnapshotToV2(normalized);
+  if (writeSchemaVersion === 3) return projectShowroomSnapshotToV3(normalized);
+  if (writeSchemaVersion === 4) return projectShowroomSnapshotToV4(normalized);
   throw new Error(`Unsupported Showroom config write schema version: ${writeSchemaVersion}`);
+}
+
+// Resolved asset URLs belong to the editor/viewer response, never to a draft
+// snapshot. Asset ids (and safe legacy keys where supported) remain the stable
+// persistence contract; dropping these fields also lets a later read resolve a
+// fresh signed/public URL instead of preserving an obsolete one.
+function stripShowroomRuntimeFields(snapshot) {
+  if (!snapshot || typeof snapshot !== "object") return snapshot;
+  const { thumbnailUrl: _thumbnailUrl, ...source } = snapshot;
+  const environmentConfig = source.environmentConfig && typeof source.environmentConfig === "object"
+    ? Object.fromEntries(Object.entries(source.environmentConfig).filter(([key]) => key !== "hdrPublicUrl"))
+    : source.environmentConfig;
+  const placements = Array.isArray(source.placements)
+    ? source.placements.map((placement) => {
+      if (!placement || typeof placement !== "object") return placement;
+      const { asset: _asset, modelUrl: _modelUrl, ...persistedPlacement } = placement;
+      return persistedPlacement;
+    })
+    : source.placements;
+  return {
+    ...source,
+    ...(environmentConfig === undefined ? {} : { environmentConfig }),
+    ...(placements === undefined ? {} : { placements }),
+  };
 }

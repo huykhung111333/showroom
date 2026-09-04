@@ -35,10 +35,12 @@ import { ApiError, asyncHandler, validateBody } from "../middleware/errors.js";
 import {
   assetCreateSchema,
   assetPreviewImageSchema,
+  assetPreviewRegenerateSchema,
   assetPreviewBackfillSchema,
   assetPurposeTag,
   assetUpdateSchema,
   assetValidationRunAdvanceSchema,
+  PRODUCT_EXPERIENCE_ROOM_TAG,
 } from "../validation/assetSchemas.js";
 
 const ASSET_STATUSES = ["PENDING", "READY", "INVALID", "MISSING"];
@@ -94,6 +96,7 @@ router.get(
         // for a placement/thumbnail don't want auto-generated previews mixed in
         // with real uploads.
         ...(req.query.excludePreviewOutputs === "true" ? [{ previewOutputJobs: { none: {} } }] : []),
+        ...(req.query.includeDerivativeOutputs === "true" ? [] : [{ derivativeJobId: null }]),
         // Purpose tags are OR-matched and purely additive: an asset can carry
         // several (e.g. a screenshot reused as both a gallery photo and a
         // hotspot image), so this narrows the pool without excluding anything
@@ -208,7 +211,12 @@ router.post(
       limit: req.validatedBody.limit ?? 50,
       onlyMissing: req.validatedBody.onlyMissing ?? true,
     });
-    res.json({ queued: result.queued, skipped: result.skipped, limit: result.limit });
+    res.json({
+      queued: result.queued,
+      skipped: result.skipped,
+      skippedMissingFingerprint: result.skippedMissingFingerprint,
+      limit: result.limit,
+    });
   }),
 );
 
@@ -360,9 +368,10 @@ router.patch(
   validateBody(assetUpdateSchema),
   asyncHandler(async (req, res) => {
     const existing = await requireAsset(req.params.id, req.actor, "write");
-    const { key, kind, name, description, status } = req.validatedBody;
+    const { key, kind, name, description, status, tags } = req.validatedBody;
     const nextKey = key === undefined ? existing.key : storageProvider.validateKey(key);
     const nextKind = kind ?? existing.kind;
+    const nextTags = tags ?? existing.tags.map(({ tag }) => tag);
     const keyOrKindChanged = nextKey !== existing.key || nextKind !== existing.kind;
 
     const referenced = isAssetReferenced(existing);
@@ -374,6 +383,11 @@ router.patch(
     }
     if (status === "READY" && existing.status !== "READY" && !keyOrKindChanged) {
       throw new ApiError(409, "Status cannot be set to READY directly; use validate or complete-upload instead");
+    }
+    if (nextKind !== "MODEL" && nextTags.includes(PRODUCT_EXPERIENCE_ROOM_TAG)) {
+      throw new ApiError(400, "Product Experience room assets must be MODEL assets", {
+        code: "EXPERIENCE_ROOM_REQUIRES_MODEL",
+      });
     }
 
     const existingMeta = existing.metadata && typeof existing.metadata === "object" ? existing.metadata : {};
@@ -395,6 +409,12 @@ router.patch(
         ...(status !== undefined && !keyOrKindChanged ? { status } : {}),
         ...(keyOrKindChanged ? { status: "PENDING", validationErrors: null, mimeType: null, sizeBytes: null, lastValidatedAt: null } : {}),
         metadata: nextMeta,
+        ...(tags !== undefined ? {
+          tags: {
+            deleteMany: {},
+            ...(tags.length ? { createMany: { data: tags.map((tag) => ({ tag })), skipDuplicates: true } } : {}),
+          },
+        } : {}),
       },
       include: assetReferenceInclude,
     });
@@ -425,10 +445,13 @@ router.post(
 
 router.post(
   "/:id/preview/regenerate",
+  validateBody(assetPreviewRegenerateSchema),
   asyncHandler(async (req, res) => {
     const asset = await requireAsset(req.params.id, req.actor, "write");
     assertPreviewableSourceAsset(asset);
-    const job = await enqueuePrimaryPreviewJob(asset, "manual-regenerate");
+    const job = await enqueuePrimaryPreviewJob(asset, "manual-regenerate", prisma, {
+      renderProfile: req.validatedBody.renderProfile,
+    });
     res.json({
       ok: true,
       assetId: asset.id,

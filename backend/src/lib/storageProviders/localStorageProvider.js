@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, createReadStream, createWriteStream } from "node:fs";
 import { access, link, mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import {
   InvalidStorageKeyError,
@@ -11,15 +12,23 @@ import {
   StorageOperationError,
 } from "../storageErrors.js";
 import { validateStorageKey } from "../storageKey.js";
+import { streamToFileWithSha256, streamToSha256 } from "../storageStream.js";
 
 export { InvalidStorageKeyError, MissingStorageObjectError };
 
-export const STORAGE_DIRECTORY = fileURLToPath(
-  new URL("../../../storage", import.meta.url),
-);
-export const QUARANTINE_DIRECTORY = fileURLToPath(
-  new URL("../../../storage-private/cleanup-quarantine", import.meta.url),
-);
+const TEST_STORAGE_DIRECTORY = process.env.NODE_ENV === "test"
+  ? process.env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
+  : null;
+
+// Test runners supply an isolated fixture root. Runtime local storage remains
+// the repository's backend/storage directory and cannot be redirected by this
+// test-only variable in development or production.
+export const STORAGE_DIRECTORY = TEST_STORAGE_DIRECTORY
+  ? path.resolve(TEST_STORAGE_DIRECTORY)
+  : fileURLToPath(new URL("../../../storage", import.meta.url));
+export const QUARANTINE_DIRECTORY = TEST_STORAGE_DIRECTORY
+  ? path.resolve(TEST_STORAGE_DIRECTORY, "..", "cleanup-quarantine")
+  : fileURLToPath(new URL("../../../storage-private/cleanup-quarantine", import.meta.url));
 
 const MIME_TYPES = {
   ".glb": "model/gltf-binary",
@@ -39,6 +48,7 @@ export const localStorageProvider = {
     signedRead: false,
     authenticatedRead: true,
     safeProfileMediaDelete: true,
+    safePreviewArtifactDelete: true,
     verifiedQuarantine: true,
   },
   validateKey,
@@ -49,6 +59,9 @@ export const localStorageProvider = {
   readRange,
   readObject,
   putObject,
+  putFile,
+  downloadToFile,
+  hashObject,
   promoteObject,
   quarantineObject,
   deleteObject,
@@ -281,6 +294,87 @@ async function quarantineObject(sourceKey, destinationKey, { sourceIdentity } = 
     await destinationHandle?.close().catch(() => {});
     await sourceHandle?.close().catch(() => {});
   }
+}
+
+async function putFile(
+  key,
+  sourcePath,
+  contentType = null,
+  { ifNoneMatch = false, signal } = {},
+) {
+  const normalizedKey = validateKey(key);
+  assertOrdinaryWritableKey(normalizedKey);
+  const destinationPath = resolvePath(normalizedKey);
+  const details = await stat(sourcePath).catch(() => null);
+  if (!details?.isFile() || !Number.isSafeInteger(details.size) || details.size < 0) {
+    throw new StorageOperationError("streamed put");
+  }
+  await mkdir(path.dirname(destinationPath), { recursive: true });
+  const flags = ifNoneMatch ? "wx" : "w";
+  try {
+    await pipeline(
+      createReadStream(sourcePath),
+      createWriteStream(destinationPath, { flags }),
+      { signal },
+    );
+  } catch (error) {
+    if (ifNoneMatch && error?.code === "EEXIST") {
+      throw new StorageObjectAlreadyExistsError(normalizedKey);
+    }
+    await unlink(destinationPath).catch(() => {});
+    throw new StorageOperationError("streamed put");
+  }
+  return {
+    key: normalizedKey,
+    contentType: contentType ?? MIME_TYPES[path.extname(normalizedKey).toLowerCase()] ?? "application/octet-stream",
+    sizeBytes: details.size,
+  };
+}
+
+async function downloadToFile(
+  key,
+  destinationPath,
+  { maxBytes, expectedSizeBytes = null, signal } = {},
+) {
+  const normalizedKey = validateKey(key);
+  const sourcePath = resolvePath(normalizedKey);
+  const details = await stat(sourcePath).catch((error) => {
+    if (error?.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
+    throw error;
+  });
+  if (!details.isFile()) throw new MissingStorageObjectError(normalizedKey);
+  if (expectedSizeBytes !== null && details.size !== Number(expectedSizeBytes)) {
+    throw new StorageObjectGenerationChangedError(normalizedKey);
+  }
+  const streamed = await streamToFileWithSha256(createReadStream(sourcePath), destinationPath, {
+    maxBytes,
+    expectedSizeBytes: details.size,
+    signal,
+  });
+  return {
+    key: normalizedKey,
+    ...streamed,
+    contentType: MIME_TYPES[path.extname(normalizedKey).toLowerCase()] ?? "application/octet-stream",
+    metadata: {},
+  };
+}
+
+async function hashObject(key, { maxBytes, expectedSizeBytes = null, signal } = {}) {
+  const normalizedKey = validateKey(key);
+  const sourcePath = resolvePath(normalizedKey);
+  const details = await stat(sourcePath).catch((error) => {
+    if (error?.code === "ENOENT") throw new MissingStorageObjectError(normalizedKey);
+    throw error;
+  });
+  if (!details.isFile()) throw new MissingStorageObjectError(normalizedKey);
+  if (expectedSizeBytes !== null && details.size !== Number(expectedSizeBytes)) {
+    throw new StorageObjectGenerationChangedError(normalizedKey);
+  }
+  return streamToSha256(createReadStream(sourcePath), {
+    maxBytes,
+    expectedSizeBytes: details.size,
+    signal,
+  });
 }
 
 async function deleteObject(key, { allowCleanupQuarantine = false } = {}) {

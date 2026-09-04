@@ -1,16 +1,12 @@
 import {
-  Box,
   Grid3X3,
-  MapPin,
   Maximize2,
   Minimize2,
-  MousePointer2,
   Palette,
   Play,
   Redo2,
   RotateCcw,
   Undo2,
-  X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
@@ -27,7 +23,6 @@ export function CanvasToolbar() {
   const redoEntry = useProductEditorStore((s) => s._draftRedoStack[0]);
   const canUndo = Boolean(undoEntry);
   const canRedo = Boolean(redoEntry);
-  const hotspots = useProductEditorStore((s) => s.draftConfig.hotspots ?? []);
   const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
   const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
@@ -39,7 +34,6 @@ export function CanvasToolbar() {
 
   const introEnabled = draftConfig.introConfig?.enabled === true;
   const hasVariantPreview = Boolean(draftConfig.colors?.length || draftConfig.materials?.length);
-  const hotspotLimitReached = hotspots.length >= 50;
   const undoTitle = t("canvasToolbar.undoAction", { action: t(undoEntry?.label ?? "history.editProduct") });
   const redoTitle = t("canvasToolbar.redoAction", { action: t(redoEntry?.label ?? "history.editProduct") });
   const activeToolInstruction = movingHotspotLocalId
@@ -119,52 +113,6 @@ export function CanvasToolbar() {
       >
         {canvasFocusMode ? <Minimize2 size={14} strokeWidth={1.75} /> : <Maximize2 size={14} strokeWidth={1.75} />}
       </button>
-
-      {editorMode === "hotspot" && (
-        <>
-          <div className="pe-canvas-tool-sep" />
-          <button
-            type="button"
-            className={`pe-canvas-tool${placementMode === "idle" && !movingHotspotLocalId ? " pe-canvas-tool--active" : ""}`}
-            aria-label={t("canvasToolbar.selectTool")}
-            title={t("canvasToolbar.selectTool")}
-            onClick={selectTool}
-          >
-            <MousePointer2 size={14} strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            className={`pe-canvas-tool${placementMode === "surface" ? " pe-canvas-tool--active" : ""}`}
-            aria-label={t("canvasToolbar.placeHotspotOnModel")}
-            title={t("canvasToolbar.placeHotspotOnModel")}
-            disabled={hotspotLimitReached}
-            onClick={() => setHotspotPlacementMode("surface")}
-          >
-            <MapPin size={14} strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            className={`pe-canvas-tool${placementMode === "floor" ? " pe-canvas-tool--active" : ""}`}
-            aria-label={t("canvasToolbar.placeHotspotOnFloor")}
-            title={t("canvasToolbar.placeHotspotOnFloor")}
-            disabled={hotspotLimitReached}
-            onClick={() => setHotspotPlacementMode("floor")}
-          >
-            <Box size={14} strokeWidth={1.75} />
-          </button>
-          {placementMode !== "idle" && (
-            <button
-              type="button"
-              className="pe-canvas-tool"
-              aria-label={t("canvasToolbar.cancelHotspotPlacement")}
-              title={t("canvasToolbar.cancelHotspotPlacement")}
-              onClick={() => setHotspotPlacementMode("idle")}
-            >
-              <X size={14} strokeWidth={1.75} />
-            </button>
-          )}
-        </>
-      )}
 
       {editorMode === "intro" && (
         <>

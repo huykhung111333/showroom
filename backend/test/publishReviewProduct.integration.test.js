@@ -80,7 +80,12 @@ async function makeValidProduct({ organizationId = null } = {}) {
     data: {
       id: randomUUID(),
       productId: id,
-      configSnapshot: { name: "Chair", slug: `chair-${id}`, modelAssetId: asset.id },
+      configSnapshot: {
+        name: "Chair",
+        slug: `chair-${id}`,
+        modelAssetId: asset.id,
+        introConfig: { enabled: true, autoPlay: true },
+      },
     },
   });
   productIds.push(id);

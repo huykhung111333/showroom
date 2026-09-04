@@ -18,6 +18,7 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { createAdminClient } from "../../scripts/lib/adminClient.js";
+import { collectAdminListPages } from "../../scripts/lib/adminListEnvelope.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onrender.com").replace(/\/+$/, "");
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
@@ -69,9 +70,11 @@ async function main() {
 
   let assets;
   try {
-    const res = await adminFetch("/api/admin/assets?limit=100");
-    if (!res.ok) throw new Error(`GET /api/admin/assets → ${res.status}`);
-    assets = res.body;
+    assets = await collectAdminListPages(async ({ limit, offset }) => {
+      const res = await adminFetch(`/api/admin/assets?limit=${limit}&offset=${offset}`);
+      if (!res.ok) throw new Error(`GET /api/admin/assets returned ${res.status}`);
+      return res.body;
+    }, { endpoint: "assets" });
   } catch (err) {
     console.error(`Failed to fetch asset list: ${err.message}`);
     process.exitCode = 1;

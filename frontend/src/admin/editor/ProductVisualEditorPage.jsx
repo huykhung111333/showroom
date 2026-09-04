@@ -17,6 +17,7 @@ import { IntroPanel } from "./IntroPanel";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { EditorUndoToast } from "./EditorUndoToast";
 import { ProductViewerExperience } from "../../viewer/ProductViewerExperience";
+import { resolveProductEditorCommandShortcut } from "./productEditorCommands";
 
 const ProductEditorCanvas = lazy(() =>
   import("./ProductEditorCanvas").then((m) => ({ default: m.ProductEditorCanvas }))
@@ -88,6 +89,7 @@ export function ProductVisualEditorPage({
   const productMeta = useProductEditorStore((s) => s.productMeta);
   const storeProductId = useProductEditorStore((s) => s.productId);
   const setEditorMode = useProductEditorStore((s) => s.setEditorMode);
+  const exitPreview = useProductEditorStore((s) => s.exitPreview);
   const triggerSave  = useProductEditorStore((s) => s._triggerImmediateSave);
   const undoDraft = useProductEditorStore((s) => s.undoDraft);
   const redoDraft = useProductEditorStore((s) => s.redoDraft);
@@ -155,34 +157,18 @@ export function ProductVisualEditorPage({
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(e) {
-      const tag = document.activeElement?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") return;
-
-      const isMeta = e.metaKey || e.ctrlKey;
-      if (isMeta && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) redoDraft();
-        else undoDraft();
-        return;
-      }
-      if (isMeta && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        redoDraft();
-        return;
-      }
-      if (isMeta && e.key === "s") {
-        e.preventDefault();
-        triggerSave();
-        return;
-      }
-      if (!isMeta) {
-        if (e.key === "h" || e.key === "H") { setEditorMode("hotspot"); return; }
-        if (e.key === "p" || e.key === "P") { setEditorMode("preview"); return; }
-        if (e.key === "v" || e.key === "V") { setEditorMode("variants"); return; }
-        if (e.key === "Escape" && (hotspotPlacementMode !== "idle" || movingHotspotLocalId)) {
-          setHotspotPlacementMode("idle");
-          stopMovingHotspot();
-        }
+      const command = resolveProductEditorCommandShortcut(e, {
+        hasActiveTool: hotspotPlacementMode !== "idle" || Boolean(movingHotspotLocalId),
+      });
+      if (!command) return;
+      e.preventDefault();
+      if (command === "undo") undoDraft();
+      if (command === "redo") redoDraft();
+      if (command === "save") triggerSave();
+      if (command.startsWith("workspace:")) setEditorMode(command.slice("workspace:".length));
+      if (command === "cancel-tool") {
+        setHotspotPlacementMode("idle");
+        stopMovingHotspot();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -287,12 +273,14 @@ export function ProductVisualEditorPage({
       <div
         className="pe-left-panels"
         id="product-editor-workspace-panel"
-        role="tabpanel"
+        role="region"
+        aria-label={t(EDITOR_MODE_PANEL_LABEL_KEYS[editorMode] ?? "workspaceNavigation.ariaLabel")}
         tabIndex={-1}
         data-editor-focus={EDITOR_MODE_FOCUS_TARGETS[editorMode]}
       >
         {editorMode === "asset" && <AssetPanel adminApiKey={adminApiKey} />}
-        {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} />}
+        {editorMode === "settings" && <SettingsPanel adminApiKey={adminApiKey} onNavigate={handleNavigateAway} />}
+        {editorMode === "view" && <SettingsPanel adminApiKey={adminApiKey} onNavigate={handleNavigateAway} workspace="view" />}
         {editorMode === "gallery" && <GalleryPanel adminApiKey={adminApiKey} />}
         {editorMode === "variants" && <VariantsPanel />}
         {editorMode === "intro" && <IntroPanel />}
@@ -302,7 +290,7 @@ export function ProductVisualEditorPage({
             <span className="pe-draft-badge">{t("draftBadge")}</span>
             <h3 className="pe-panel-title">{t("previewPanelTitle")}</h3>
             <p className="pe-muted">{t("previewModeHint")}</p>
-            <button type="button" className="pe-btn" onClick={() => setEditorMode("settings")}>{t("exitPreview")}</button>
+            <button type="button" className="pe-btn" onClick={exitPreview}>{t("exitPreview")}</button>
           </div>
         )}
       </div>
@@ -378,8 +366,19 @@ export function ProductVisualEditorPage({
 const EDITOR_MODE_FOCUS_TARGETS = {
   asset: "model",
   settings: "appearance",
+  view: "view",
   gallery: "media",
   variants: "variants",
   hotspot: "annotations",
   intro: "presentation",
+};
+
+const EDITOR_MODE_PANEL_LABEL_KEYS = {
+  asset: "workspaceNavigation.items.model",
+  variants: "workspaceNavigation.items.variants",
+  settings: "workspaceNavigation.items.appearance",
+  view: "workspaceNavigation.items.view",
+  gallery: "workspaceNavigation.items.media",
+  hotspot: "workspaceNavigation.items.hotspots",
+  intro: "workspaceNavigation.items.intro",
 };

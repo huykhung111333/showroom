@@ -1,13 +1,10 @@
 #!/usr/bin/env node
 import "dotenv/config";
 
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  resolveAssetRuntimeBindings,
-  resolveAssetRuntimeBindingsFromDatabase,
-} from "../src/lib/assetRuntimeBindings.js";
 
 const ENVIRONMENTS = new Set(["local", "staging", "production"]);
 
@@ -35,7 +32,6 @@ export function parseArgs(argv, { repositoryRoot = path.resolve(import.meta.dirn
         storageFingerprint: requireDigestArg(argv, "--expected-storage-fingerprint"),
         publicEndpointFingerprint: requireDigestArg(argv, "--expected-public-endpoint-fingerprint"),
         backendRevision: requireArg(argv, "--expected-backend-revision"),
-        backendDeploymentEpoch: requireDigestArg(argv, "--expected-backend-deployment-epoch"),
         workerRevision: requireArg(argv, "--expected-worker-revision"),
       };
   return { environment, outputPath, approvedRuntimeBindings };
@@ -51,7 +47,7 @@ export async function main(argv = process.argv.slice(2)) {
   ]);
 
   try {
-    const runtimeBindings = await resolveAssetRuntimeBindingsFromDatabase(prisma, process.env);
+    const runtimeBindings = resolveRuntimeBindings(process.env);
     const manifest = await buildAssetInventoryManifest({
       client: prisma,
       storage: storageProvider,
@@ -81,8 +77,31 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-export function resolveRuntimeBindings(env, databaseInstallationId, databaseOid = "1") {
-  return resolveAssetRuntimeBindings(env, { databaseInstallationId, databaseOid });
+export function resolveRuntimeBindings(env) {
+  const databaseUrl = safeUrlIdentity(env.DATABASE_URL);
+  const storageIdentity = [env.STORAGE_PROVIDER, env.R2_ACCOUNT_ID, env.R2_BUCKET_NAME]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join("|");
+  return {
+    environment: env.SHOWROOM_ENVIRONMENT?.trim() || null,
+    databaseFingerprint: digestIdentity(databaseUrl),
+    storageFingerprint: digestIdentity(storageIdentity),
+    publicEndpointFingerprint: digestIdentity(safeUrlIdentity(env.R2_PUBLIC_BASE_URL)),
+    backendRevision: env.RENDER_GIT_COMMIT?.trim() || env.GIT_COMMIT_SHA?.trim() || null,
+    workerRevision: env.ASSET_WORKER_REVISION?.trim() || null,
+  };
+}
+
+function safeUrlIdentity(value) {
+  try {
+    const url = new URL(value);
+    const schema = url.searchParams.get("schema") ?? "public";
+    const sslmode = url.searchParams.get("sslmode") ?? "default";
+    return `${url.protocol}//${url.hostname}:${url.port || "default"}${url.pathname}|schema=${schema}|sslmode=${sslmode}`;
+  } catch {
+    return "";
+  }
 }
 
 function requireArg(argv, name) {
@@ -95,6 +114,10 @@ function requireDigestArg(argv, name) {
   const value = requireArg(argv, name);
   if (!/^sha256:[a-f0-9]{64}$/.test(value)) throw new Error(`${name} must be a sha256 digest`);
   return value;
+}
+
+function digestIdentity(value) {
+  return value ? `sha256:${createHash("sha256").update(value).digest("hex")}` : null;
 }
 
 function readArg(argv, name) {

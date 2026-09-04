@@ -71,7 +71,8 @@ export function createViewerPointerIntentTracker({
     },
 
     end(event) {
-      if (!active || active.pointerId !== Number(event?.pointerId ?? 1)) {
+      if (!active) return;
+      if (active.pointerId !== Number(event?.pointerId ?? 1)) {
         reset();
         return;
       }

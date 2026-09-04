@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Lock, Unlock } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Info, Lock, Unlock } from "lucide-react";
 import { InfoHint } from "../AdminCommon";
 import { formatVectorSummary } from "../showroomEditorHelpers";
+import { readinessIssueLabel } from "./publishReadiness";
 
 /**
  * X3 (MAINT-001): shared form-field/section primitives used across the
@@ -13,7 +14,36 @@ import { formatVectorSummary } from "../showroomEditorHelpers";
  * identity — each panel imports several of these together and none is used
  * standalone. See tasks/plan.md Phase 6 for the full X3 sequencing notes.
  */
-export function InspectorSection({ id, title, summary, tone, open, onToggle, children }) {
+export function PanelMeta({ label, value, className = "" }) {
+  return (
+    <span className={`v2-panel-meta ${className}`.trim()}>
+      {label && <span className="v2-panel-meta__label">{label}</span>}
+      <strong className="v2-panel-meta__value">{value}</strong>
+    </span>
+  );
+}
+
+export function PanelStatus({ tone = "neutral", children, className = "" }) {
+  const Icon = tone === "success" ? CircleCheck : tone === "neutral" ? null : CircleAlert;
+  return (
+    <span className={`v2-panel-status${tone !== "neutral" ? ` is-${tone}` : ""} ${className}`.trim()}>
+      {Icon && <Icon size={11} aria-hidden="true" />}
+      <span>{children}</span>
+    </span>
+  );
+}
+
+export function PanelNotice({ tone = "info", children, className = "" }) {
+  const Icon = tone === "info" ? Info : CircleAlert;
+  return (
+    <div className={`v2-panel-notice is-${tone} ${className}`.trim()} role={tone === "error" ? "alert" : undefined}>
+      <Icon size={14} aria-hidden="true" />
+      <div>{children}</div>
+    </div>
+  );
+}
+
+export function InspectorSection({ id, title, summary, summaryLabel, summaryKind = "meta", tone, open, onToggle, children }) {
   const contentId = `v2-inspector-${id}`;
   return (
     <section className={`v2-inspector-group${open ? " is-open" : ""}`}>
@@ -21,12 +51,14 @@ export function InspectorSection({ id, title, summary, tone, open, onToggle, chi
         type="button"
         className="v2-inspector-group-header"
         aria-expanded={open}
-        aria-controls={contentId}
+        aria-controls={open ? contentId : undefined}
         onClick={() => onToggle(id)}
       >
         <span>
           <strong>{title}</strong>
-          <small className={tone ? `is-${tone}` : ""}>{summary}</small>
+          {summary && (summaryKind === "status"
+            ? <PanelStatus tone={tone}>{summaryLabel ? `${summaryLabel}: ${summary}` : summary}</PanelStatus>
+            : <PanelMeta label={summaryLabel} value={summary} />)}
         </span>
         <ChevronDown size={15} />
       </button>
@@ -42,7 +74,7 @@ export function LockedTransformSummary({ placement, onUnlock }) {
       <div className="v2-locked-transform-header">
         <span>
           <strong>{t("inspector.placementHeading")}</strong>
-          <small><Lock size={11} /> {t("scenePanel.lockedBadge")}</small>
+          <PanelStatus tone="warning"><Lock size={11} aria-hidden="true" /> {t("scenePanel.lockedBadge")}</PanelStatus>
         </span>
         <button type="button" className="v2-toolbar-btn" onClick={onUnlock}>
           <Unlock size={13} /> {t("scenePanel.unlockPlacement")}
@@ -160,15 +192,23 @@ function VectorAxisInput({ describedBy, disabled, id, max, min, name, onCommit, 
   );
 }
 
-export function PublishReadinessSummary({ checklist, loading = false }) {
+export function PublishReadinessSummary({ checklist, loading = false, onIssueSelect }) {
   const { t } = useTranslation("showroomEditor");
   if (loading && !checklist) return <p className="admin-muted v2-publish-summary-note">{t("publishReadiness.checkingReadiness")}</p>;
   if (!checklist) return <p className="admin-muted v2-publish-summary-note">{t("publishReadiness.notCheckedYet")}</p>;
 
+  if (checklist.stale) {
+    return (
+      <div className="v2-publish-summary v2-publish-summary--stale" role="status">
+        <span>{t("publishReadiness.needsValidation")}</span>
+        <p>{t("publishReadiness.needsValidationDescription")}</p>
+      </div>
+    );
+  }
+
   const errors = checklist.errors ?? [];
   const warnings = checklist.warnings ?? [];
-  const visibleIssues = [...errors.map((item) => ({ ...item, severity: "error" })), ...warnings.map((item) => ({ ...item, severity: "warning" }))].slice(0, 4);
-  const remainingCount = Math.max(0, errors.length + warnings.length - visibleIssues.length);
+  const issues = [...errors.map((item) => ({ ...item, severity: "error" })), ...warnings.map((item) => ({ ...item, severity: "warning" }))];
 
   if (checklist.valid) {
     return (
@@ -186,13 +226,15 @@ export function PublishReadinessSummary({ checklist, loading = false }) {
         {warnings.length > 0 && <small>{t("publishReadiness.warningCount", { count: warnings.length })}</small>}
       </div>
       <ul className="v2-publish-issue-list">
-        {visibleIssues.map((item) => (
-          <li key={`${item.severity}-${item.code}-${item.field}-${item.message}`} className={`is-${item.severity}`} title={item.message}>
-            {item.message}
+        {issues.map((item) => (
+          <li key={`${item.severity}-${item.code}-${item.field}-${item.message}`} className={`is-${item.severity}`}>
+            <button type="button" onClick={() => onIssueSelect?.(item)} title={item.message}>
+              {readinessIssueLabel(t, item)}
+              {onIssueSelect && <small>{t("publishReadiness.showFixLocation")}</small>}
+            </button>
           </li>
         ))}
       </ul>
-      {remainingCount > 0 && <p className="v2-publish-summary-note">{t("publishReadiness.moreIssuesCount", { count: remainingCount })}</p>}
     </div>
   );
 }

@@ -1,5 +1,58 @@
 # Decisions
 
+## Preview Worker V2
+
+Preview execution is owned by PostgreSQL `pg-boss` on the VPS; `AssetPreviewJob`
+remains the API/audit state record. V3 uses content-addressed WebP keys under
+`public/previews/v3/`, renderer version and a versioned render-profile
+fingerprint in cache identity, AUTO/MANUAL mode, generation fencing and an
+active attempt token. The default profile deterministically frames object
+bounds and chooses a contrast-aware studio backdrop from material luminance;
+admin callers may select only allowlisted 3/4 camera and studio-background
+presets. GLB/glTF/HDR rendering reads private storage only; glTF dependencies
+must be local safe descendants of the source directory. The Shopify
+`screenshot-glb` 4.1.0 file-server pattern is vendored under `backend/vendor/`
+with MIT notice, adapted to deny traversal and remote URLs. A heartbeat row is
+the liveness contract for the asset and Showroom consumers; container health
+checks fail when the enabled worker is missing or stale. The 2026-08-28
+production canary verified the enabled V2/V3 asset worker; the rollout evidence
+and remaining soak target are recorded in `OPERATIONS.md`.
+
+## Generated visual provenance and Showroom cover captures
+
+Image selection is resolved at read time, never by writing a generated public
+URL into Product, Environment or Showroom records. The additive `visual`
+contract reports the selected URL, origin and job state; existing
+`thumbnailUrl` remains a compatibility alias. Manual thumbnails, then gallery
+images, take precedence over generated outputs.
+
+`ShowroomPreviewJob` snapshots the visual scene and READY source dependencies
+at publish time, hashes both with the renderer version, and fences every claim,
+heartbeat and completion on generation plus attempt token. Output keys are
+immutable, and the output IMAGE FK is restrictive so a referenced capture
+cannot be deleted. The renderer sees only materialized private MODEL/HDR bytes through
+localhost servers. `SHOWROOM_PREVIEW_ENABLED` is false by default and the
+Compose service is an opt-in profile, so a schema/code deploy cannot enable it
+or replace editorial media.
+
+Cover rendering is deliberately not a second visitor renderer: it keeps the
+first two visible placements ordered by `displayOrder` and disables shadow maps
+in headless Chromium. This bounded, deterministic card budget prevents a dense
+published scene from starving the single queue consumer. Card framing uses the
+selected geometry bounds, not the saved visitor camera; the interactive
+Showroom keeps its own full scene and lighting behavior.
+The renderer version is part of the immutable output identity and is bumped
+when card composition changes, so an older generated image is never silently
+reused after a renderer fix.
+
+## Bounded JSON snapshots for dense Showroom drafts
+
+Admin JSON requests are capped at 1 MiB. Showroom saves use a full,
+versioned configuration snapshot, and the framework default of 100 KB rejects
+a valid 500-placement operational scene before schema/reference validation can
+run. The 1 MiB limit supports the documented heavy-scene envelope while
+keeping JSON APIs bounded; binary uploads remain on the dedicated upload flow.
+
 Only active decisions are retained here. Superseded rationale remains in Git
 history.
 
@@ -7,12 +60,27 @@ history.
 
 - PostgreSQL/Prisma is the system of record. Migrations are additive-first and
   deployed before dependent code.
+- Production is a single Ubuntu VPS deployment managed by Docker Compose. Host
+  Nginx is the only public ingress; API/frontend bind loopback, PostgreSQL has
+  no host port, and Cloudflare continues to proxy DNS and public R2 assets.
+  Releases use immutable commit/time/content-hash tags and an atomic `current`
+  symlink. Application rollback never deletes a volume or down-migrates data.
+- The application topology is local plus production; no isolated application
+  staging backend is provisioned. Editor/runtime changes must therefore clear
+  the local full gate and use an immutable production release for rollback. The
+  separately configured R2 `staging` Worker/bucket is storage-only and cannot
+  qualify an application release without an isolated backend. Viewer rollout
+  variables are Vite build-time, artifact-global switches, not a percentage or
+  per-operator canary mechanism.
 - Draft snapshot is canonical working state; published snapshot is canonical
   public state. Relational fields are projections for query/index/join use.
 - Existing showrooms retain the `legacy-v1` lighting pipeline until an operator
   explicitly applies `studio-v2` in the editor and publishes normally. Modern
-  preview is local state and does not dirty the draft. Rollback keeps schema-v3
-  snapshots intact; it never down-migrates lighting data.
+  preview is local state and does not dirty the draft. `sun.syncExterior` is
+  opt-in: only new or explicitly modernized snapshots link directional-light
+  shadows to the visible exterior sun, preserving established published visuals.
+  Rollback keeps newer showroom snapshots intact; it never down-migrates
+  lighting or exterior data.
 - Snapshot changes use optimistic revision where implemented. Every
   ProductDraft/ProductPublishedConfig/ShowroomDraft/ShowroomPublishedConfig
   write is stamped with an explicit `schemaVersion` (2026-07-26, X1/DATA-002:
@@ -22,15 +90,66 @@ history.
   backfill (`npm run config-snapshot:backfill`) that selects every snapshot
   below its target version, not only unversioned rows. Showroom responses
   normalize snapshots to the current reader schema, while
-  `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2 during
-  the reader-first v3 rollout; this avoids requiring a permanent dual-read
-  branch after convergence.
+  `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION` can pin storage writes to v2-v4 during
+  reader-first rollout; this avoids requiring a permanent dual-read branch
+  after convergence.
+- Product lighting remains a separate snapshot contract: `presentation` is
+  `studio` or `daylight`, with ambient/key/fill intensity, shadow enablement
+  and constrained Daylight sun angles. Missing/legacy Product lighting resolves
+  to Studio so a read or deploy cannot alter an existing presentation.
+- Product snapshot v6 adds collision-aware Experience camera safety. Its
+  `cameraSafety` setting is configuration only: `auto` samples the current GLB
+  at runtime, `free` keeps unrestricted azimuth, and `custom` stores degree
+  bounds around the default view. No raycast result or room URL is persisted.
+  Admin preview and public viewer share an opaque-mesh, two-sided guard so
+  walls remain visually opaque while room meshes never capture product or
+  hotspot pointer events.
+- Product snapshot v7 adds `productTransform.groundingMode`. New Experience
+  room selections use `auto`: the editor and public viewer raycast opaque room
+  meshes at a bounded product footprint and align the product's measured lower
+  bound to the highest support hit. `position.y` then remains an explicit
+  authored lift. Legacy snapshots normalize to `manual`, preserving existing
+  visual placement. The grounding query runs only after model, room or
+  transform changes and reuses the private collision raycast, so it cannot
+  capture product/hotspot pointer events or persist runtime raycast results.
+- Product snapshot v5 replaces the procedural room-skin registry with the
+  asset-backed `experience` mode. The snapshot has exactly one
+  `experienceConfig.roomAssetId` and a manually authored product transform;
+  room URLs and embedded Asset records are response-only. Only READY MODEL
+  assets tagged `PRODUCT_EXPERIENCE_ROOM` may be selected. Product authors
+  can tag existing models or upload a GLB from the picker; normal Asset
+  reference/access/delete guards apply. Public and Admin serializers resolve
+  the current room URL without persisting it. Publish blocks an unusable room;
+  public rendering falls back to Orbit for an unavailable room and the client
+  retries failed/timed-out room loads without losing the product viewer.
+  Reader-first normalization drops all legacy `roomSkinId` fields and
+  restores Orbit. `ProductRoomSkinSelectionCount` is intentionally retained
+  for historical retention and is no longer read or written; its physical
+  removal requires a separate approved migration. The existing bounded
+  `config-snapshot:backfill` command is the documented convergence procedure
+  for untouched ProductDraft and ProductPublishedConfig rows.
 - Legacy `Product.modelUrl` and `Environment.hdrUrl` remain during asset rollout;
   writes preserve compatible mirrors until a separately approved migration.
 
 ## Assets and delivery
 
 - Asset identity is a validated relative key, never a public URL.
+- Showroom draft/published snapshots persist placement `assetId` and catalog
+  environment identity only. Admin editor responses resolve the current asset/HDR
+  URL transiently; write normalization removes resolved `modelUrl`, embedded
+  asset payloads, thumbnail URLs, and HDR public URLs before persistence.
+- Automatic MODEL variants preserve the original as HIGH and create
+  content-addressed BALANCED/CONSTRAINED outputs. Source identity is the full
+  authoritative SHA-256, never ETag. `AssetDerivativeJob` owns lease,
+  heartbeat, retry and selected-output state; every attempt artifact points to
+  its job. Conditional publication and private/public checksum read-back must
+  succeed before selection. Orphan tooling is inventory-only and cannot
+  authorize or perform R2 deletion.
+- Recipe V1 must preserve renderer-facing glTF semantics over marginal byte
+  savings: named material/mesh identities and material-variant mappings are
+  not deduplicated; `prune` is skipped when a non-default
+  `KHR_texture_transform` UV set is present because generic reachability cannot
+  prove that accessor remains live.
 - `user-content/avatars/` and `user-content/avatar-uploads/` are reserved
   profile-media namespaces. Asset create/update/upload validation rejects them,
   and legacy raw Asset cleanup excludes any row or stored upload locator in
@@ -71,57 +190,6 @@ history.
   capability drain/lifecycle path. Legacy Admin asset hard-delete remains disabled
   until one manifest-driven, journaled, quarantined executor has passed staging
   apply/rollback rehearsal.
-- Cleanup operations and per-candidate transitions are durable DB records.
-  Registration consumes an in-process verified dry-run artifact, never a
-  caller-supplied candidate array; it binds the manifest-derived
-  `candidateSetDigest` and persists each logical `cleanupUnitIdentity`.
-  `maxCleanupUnits` counts logical Asset operations rather than raw row/object
-  records; the database permits only one active cleanup operation.
-  Caller-supplied event UUIDs make lost-response retries exact-idempotent, and
-  operation completion verifies every approved candidate is `COMPLETED` under
-  the same maintenance lock.
-  Candidate state cannot skip its type-specific sequence: final objects require
-  verified quarantine before source deletion; staging objects require verified
-  deletion; Asset rows require verified DB deletion. Failure requires an
-  explicit resume event, and completed candidates are immutable.
-- A verified cleanup approval has a durable expiry equal to the earlier of its
-  manifest expiry and inventory freshness limit. The trusted database clock
-  rejects a new expired registration and gates the single atomic `PLANNED` to
-  `RUNNING` activation. Exact retry returns an already committed operation, and
-  expiry is not rechecked between candidates after activation. Activation requires the operation and
-  attested barrier to match the current process environment, database
-  fingerprint, backend revision, and deployment epoch; persisted agreement
-  alone is insufficient after a restart or rollback. Every non-idempotent
-  journal/rollback/finalization mutation rechecks that runtime binding.
-- Database binding combines the credential-free endpoint/schema with a
-  constrained persistent installation UUID, PostgreSQL database OID, and an
-  external provider-held generation nonce that is not restored with the DB. A
-  restore keeps service stopped, rotates both UUID and nonce, and reconciles all
-  copied active cleanup states before service or attestation resumes.
-- Presign freeze is enforced with durable `AssetPresignLease` rows, not a
-  caller-supplied boolean. Lease creation and cleanup activation serialize on a
-  PostgreSQL advisory lock. `ACTIVE` leases never age out while a signer may
-  still return; settled/unknown deadlines are recomputed after the callback.
-  Activation also checks persisted upload/avatar capability expiry plus grace
-  and a 24h05 pre-lease deployment barrier bound to environment, database
-  fingerprint, backend revision, and unique backend-instance/deployment epoch, attested only
-  after all signers run the lease-aware backend. Rollback to a pre-lease signer
-  requires roll-forward, re-attestation, and a new full drain. A crashed
-  `ACTIVE` signer remains fail-closed until a separately fenced recovery
-  procedure exists.
-- Quarantine is exact-key and create-only. Both local and R2 providers retain
-  the source and verify SHA-256 over source/destination bytes. Local quarantine
-  is outside the public static root and binds inode/device/size/nanosecond time
-  identity, including a current-path generation recheck after hashing; R2
-  fences source reads by ETag. Exact existing copies are reconciled idempotently
-  after crash/lost response; mismatches remain no-clobber failures. The
-  `cleanup-quarantine/` namespace is reserved case-insensitively from ordinary
-  Asset/provider puts, signed writes, signed reads, promotions, public URLs, and deletes; its
-  destination must exactly encode the lowercase operation/source mapping. The
-  schema-v2 filesystem evidence adapter binds its environment into the canonical
-  digest, is only for local/staging rehearsal, and is
-  hard-disabled for production; production still requires an independent
-  append-only/WORM authority outside the DB and application R2 rollback domains.
 - Public R2 access is allowlist-based and read-only; no bucket listing.
 - Storage validation and public availability are separate facts. Public-origin
   checks use HEAD, with a bounded Range GET fallback, and publishing may enforce
@@ -279,9 +347,26 @@ history.
   desktop gate; the Showroom 3D editor additionally requires 1280×720.
 - Admin lists use server-driven bounded pagination, allowlisted sort/filter, and
   URL state. Mobile-specific Admin CRUD is not currently supported.
-- Product catalog opens quick 3D preview before detail. Showroom catalog remains
-  compact and links detail separately from 3D entry.
+- The four operational catalog APIs (Products, Showrooms, Environments and
+  Assets) always return `{ data, total, limit, offset }`; UI list state has a
+  shared URL contract, while resource-only filters remain explicit query keys.
+- Product catalog opens a full interactive 3D quick-view modal before detail;
+  its compact information and controls rail is on the left, while the right
+  rail suggests other catalog models that replace the preview in place. It
+  retains the standard product viewer's variants, hotspots, guided navigation
+  and recovery behavior. Showroom catalog remains compact and links detail
+  separately from 3D entry.
 - Showroom space types are explicit: Infinite Studio, Bounded Room, Template.
+- Window exteriors are bundled procedural scene resources, not remote image
+  assets: an operator selects city/garden/coast, time of day, orientation,
+  horizon height and motion in the Showroom inspector. They are rendered only
+  as visual scenery through room-shell openings. HDR remains available for IBL
+  but its visible backdrop is suppressed while the exterior is enabled, so two
+  incompatible backgrounds never overlap.
+- The exterior sun is an interpretation of the key directional light only when
+  `lightingConfig.sun.syncExterior === true`. Three's `Sky` consumes the sun
+  direction as a world-space uniform, so exterior rotation never transforms
+  that vector; the renderer passes the key-light world direction unchanged.
 - Local Product imports live in IndexedDB and use a promotion saga; snapshots may
   never persist local-only IDs.
 
@@ -312,6 +397,27 @@ history.
   and manual operator bypasses are not quality inputs.
 - Demand rendering reports performance only during active contiguous render
   windows; idle FPS is unavailable, not zero.
+- Showroom asset quality and renderer quality are separate decisions. Asset URLs
+  are snapshotted before scene mount and never auto hot-swap. Adaptive/manual
+  derivative selection is default-off and requires complete recipe coverage.
+  With coverage, `qualityManifest.contentRecommendation` is a ceiling and the
+  selected URL tier is the stricter of content and device capability; renderer
+  adaptation can only downgrade during a session. A manual selection change
+  uses a full document reload to release loader/cache/GPU ownership.
+- Public Viewer streaming is independently default-off behind
+  `VITE_SHOWROOM_STREAMING_ENABLED`. Its scheduler de-duplicates URLs and
+  admits spawn-region critical assets before bounded-concurrency background
+  assets. Unloaded placements preserve interaction with a lightweight proxy.
+  GLTF cache eviction is intentionally deferred until cache-lease ownership is
+  defined across Viewer and Product Modal consumers; avoiding a reload hitch or
+  disposal of a live asset outweighs speculative VRAM reclamation.
+- Viewer hover never repartitions an instanced group. It changes only the
+  relevant instance/proxy visual state; bounds are recomputed only after a real
+  matrix update. Center reticle raycasts query an interactive placement spatial
+  index at at most 15 Hz after camera motion rather than traversing all models
+  every frame. Post-processing is part of readiness only after its composer has
+  completed a warm-up render; a bounded failure disables effects and keeps the
+  showroom usable.
 - Hotspot schema v2 lives in snapshot JSON. Rich body uses a closed marker parser,
   not HTML parsing. Layers are freeform strings, not a registry. Analytics is a
   count-only aggregate without IP/user-agent/per-click event rows.

@@ -48,7 +48,12 @@ async function publishedProduct() {
     data: {
       id: randomUUID(),
       productId,
-      configSnapshot: { name: "Runtime Mode Product", slug: `runtime-mode-${productId}`, modelAssetId: asset.id },
+      configSnapshot: {
+        name: "Runtime Mode Product",
+        slug: `runtime-mode-${productId}`,
+        modelAssetId: asset.id,
+        introConfig: { enabled: true, autoPlay: true },
+      },
       previewToken: randomUUID(),
     },
   });

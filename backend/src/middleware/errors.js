@@ -18,10 +18,9 @@ export function asyncHandler(handler) {
 
 export function validateBody(schema) {
   return (req, res, next) => {
-    // Express 5 leaves req.body undefined when no body parser ran, whereas
-    // Express 4 exposed an empty object. Preserve the established endpoint
-    // contract for schemas that explicitly allow an empty object; schemas
-    // with required fields still reject it.
+    // Express 5 leaves req.body undefined when no parser ran. Preserve the
+    // established contract for endpoints that explicitly accept an empty
+    // payload while schemas with required fields still reject it.
     const result = schema.safeParse(req.body === undefined ? {} : req.body);
 
     if (!result.success) {

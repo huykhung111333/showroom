@@ -32,7 +32,9 @@ const skipE2E = process.env.RELEASE_SKIP_E2E === "1";
 const steps = [
   ["tracked-file safety", verifyTrackedFiles],
   ["git diff --check", () => run("git", ["diff", "--check"])],
-  // One advisory-granular policy is the canonical dependency gate.
+  // Both audit commands read scripts/dependency-audit-policy.json so an
+  // approved exception has one reviewed source of truth.
+  ["dependency vulnerability audit", () => run("node", ["scripts/audit-gate.js", "backend", "frontend", "workers/asset-proxy"])],
   ["dependency audits", () => run("npm", ["run", "security:audit"])],
   ["Prisma schema", () => run("npm", ["exec", "--", "prisma", "validate"], "backend")],
   ["Prisma client", () => run("npm", ["run", "prisma:generate"], "backend")],

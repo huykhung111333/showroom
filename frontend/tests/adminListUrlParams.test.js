@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildListUrl, parseListParams } from "../src/admin/adminListUrlParams.js";
+import { buildListUrl, normalizeCatalogListSearch, parseCatalogListParams, parseListParams } from "../src/admin/adminListUrlParams.js";
 
 describe("parseListParams", () => {
   it("returns statusDefault when the URL has no status param", () => {
@@ -25,6 +25,11 @@ describe("parseListParams", () => {
     assert.equal(parseListParams("?spaceType=BOUNDED_ROOM").spaceType, "BOUNDED_ROOM");
   });
 
+  it("reads the missing-preview filter from a product URL", () => {
+    assert.equal(parseListParams("?missingPreview=true").missingPreview, true);
+    assert.equal(parseListParams("?missingPreview=false").missingPreview, false);
+  });
+
   it("reads order=desc explicitly but treats anything else as asc", () => {
     assert.equal(parseListParams("?order=desc").order, "desc");
     assert.equal(parseListParams("?order=bogus").order, "asc");
@@ -41,9 +46,19 @@ describe("parseListParams", () => {
     assert.equal(parseListParams("?offset=40").offset, 40);
   });
 
+  it("parses a positive list limit and falls back to the catalog default", () => {
+    assert.equal(parseListParams("?limit=50").limit, 50);
+    assert.equal(parseListParams("?limit=invalid").limit, 20);
+  });
+
+  it("caps URL limits to the backend catalog maximum", () => {
+    assert.equal(parseListParams("?limit=1000").limit, 100);
+    assert.equal(parseCatalogListParams("?limit=1000").limit, 100);
+  });
+
   it("parses every field together from a realistic URL", () => {
     const result = parseListParams("?status=ACTIVE&q=acme&sort=name&order=desc&offset=20", { statusDefault: "ALL" });
-    assert.deepEqual(result, { status: "ACTIVE", q: "acme", sort: "name", order: "desc", targetType: "", spaceType: "", offset: 20 });
+    assert.deepEqual(result, { status: "ACTIVE", q: "acme", sort: "name", order: "desc", targetType: "", spaceType: "", missingPreview: false, limit: 20, offset: 20 });
   });
 });
 
@@ -84,5 +99,33 @@ describe("buildListUrl", () => {
     const params = new URLSearchParams(url.split("?")[1]);
     assert.equal(params.get("offset"), "20");
     assert.equal(params.get("status"), "ACTIVE", "an explicit offset update must not clear unrelated filters");
+  });
+});
+
+describe("catalog list URL contract", () => {
+  it("parses shared paging, view and modal state", () => {
+    assert.deepEqual(
+      parseCatalogListParams("?q=studio&status=PUBLIC&sort=name&order=desc&limit=40&offset=80&view=cards&modal=edit&item=env-1", { views: ["table", "cards"] }),
+      { q: "studio", status: "PUBLIC", sort: "name", order: "desc", limit: 40, offset: 80, view: "cards", modal: "edit", item: "env-1" },
+    );
+  });
+
+  it("normalizes an environment legacy filter and editor deep link", () => {
+    assert.equal(
+      normalizeCatalogListSearch("?defaultState=DEFAULT&edit=env-1", { legacyDefaultState: true, legacyModalKey: "edit" }),
+      "?isDefault=true&modal=edit&item=env-1",
+    );
+  });
+
+  it("keeps unrelated URL state while removing migrated legacy keys", () => {
+    assert.equal(
+      normalizeCatalogListSearch("?q=night&offset=20&defaultState=NON_DEFAULT", { legacyDefaultState: true }),
+      "?q=night&offset=20&isDefault=false",
+    );
+  });
+
+  it("keeps the current page while opening or closing a catalog modal", () => {
+    const url = buildListUrl("/admin/environments", "?offset=40", { modal: "edit", item: "studio" });
+    assert.equal(new URLSearchParams(url.split("?")[1]).get("offset"), "40");
   });
 });

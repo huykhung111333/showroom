@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { parseStorageConfig } from "../src/lib/storageConfig.js";
@@ -13,6 +16,23 @@ const config = {
   secretAccessKey: "placeholder",
   publicBaseUrl: "https://assets.example.com/base",
 };
+
+test("storage config accepts an optional R2 session token", () => {
+  const parsed = parseStorageConfig({
+    STORAGE_PROVIDER: "r2",
+    R2_ACCOUNT_ID: "account",
+    R2_BUCKET_NAME: "bucket",
+    R2_ACCESS_KEY_ID: "key",
+    R2_SECRET_ACCESS_KEY: "secret",
+    R2_SESSION_TOKEN: "session-token",
+    R2_PUBLIC_BASE_URL: "https://assets.example.com",
+  });
+  assert.equal(parsed.r2.sessionToken, "session-token");
+});
+
+function temporaryPath(label) {
+  return path.join(tmpdir(), `showroom-r2-${label}-${randomUUID()}.bin`);
+}
 
 test("storage config defaults to local and R2 fails fast when incomplete", () => {
   const defaults = parseStorageConfig({});
@@ -88,6 +108,12 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
         ContentType: "model/gltf-binary",
         ETag: '"etag-value"',
         ChecksumSHA256: "checksum",
+        Metadata: { source: "legacy" },
+        CacheControl: "public, max-age=3600",
+        ContentDisposition: "inline",
+        ContentEncoding: "gzip",
+        ContentLanguage: "vi",
+        Expires: new Date("2026-12-31T00:00:00.000Z"),
       };
     },
   };
@@ -108,10 +134,17 @@ test("R2 provider normalizes public URLs, HEAD inspection, Range reads, and pres
     key: "products/vase/model.glb",
     extension: ".glb",
     mimeType: "model/gltf-binary",
+    contentType: "model/gltf-binary",
     sizeBytes: 123,
     lastModified: null,
     etag: "etag-value",
     checksum: "checksum",
+    metadata: { source: "legacy" },
+    cacheControl: "public, max-age=3600",
+    contentDisposition: "inline",
+    contentEncoding: "gzip",
+    contentLanguage: "vi",
+    expires: "2026-12-31T00:00:00.000Z",
   });
   assert.deepEqual(await provider.readHeader("products/vase/model.glb", 3), Buffer.from([1, 2, 3]));
   assert.equal(commands.at(-1).input.Range, "bytes=0-2");
@@ -185,6 +218,78 @@ test("R2 HEAD forwards the caller AbortSignal to the SDK", async () => {
     },
   });
   assert.equal((await provider.inspect("models/abort.glb", { signal: controller.signal })).etag, "etag");
+});
+
+test("R2 provider streams a file upload with explicit size and provenance metadata", async () => {
+  const sourcePath = temporaryPath("upload");
+  const body = Buffer.from("large-model-derivative");
+  let observed;
+  try {
+    await writeFile(sourcePath, body);
+    const provider = createR2StorageProvider({
+      config,
+      client: { async send(command) { observed = command; return {}; } },
+    });
+
+    const result = await provider.putFile(
+      "models/derived/asset/balanced-r1-source-output-v1.glb",
+      sourcePath,
+      "model/gltf-binary",
+      {
+        ifNoneMatch: true,
+        metadata: { sourceFingerprint: "source", outputSha256: "output" },
+      },
+    );
+
+    assert.equal(observed.constructor.name, "PutObjectCommand");
+    assert.equal(observed.input.ContentLength, body.length);
+    assert.equal(observed.input.IfNoneMatch, "*");
+    assert.deepEqual(observed.input.Metadata, {
+      sourcefingerprint: "source",
+      outputsha256: "output",
+    });
+    assert.equal(result.sizeBytes, body.length);
+  } finally {
+    await rm(sourcePath, { force: true });
+  }
+});
+
+test("R2 provider downloads a large object to file and hashes it without the 5 MiB buffer path", async () => {
+  const destinationPath = temporaryPath("download");
+  const body = Buffer.alloc(6 * 1024 * 1024, 7);
+  const provider = createR2StorageProvider({
+    config,
+    client: {
+      async send(command) {
+        assert.equal(command.constructor.name, "GetObjectCommand");
+        return {
+          Body: Readable.from([body.subarray(0, 4 * 1024 * 1024), body.subarray(4 * 1024 * 1024)]),
+          ContentLength: body.length,
+          ContentType: "model/gltf-binary",
+          Metadata: { outputsha256: "metadata-hash" },
+        };
+      },
+    },
+  });
+  try {
+    const result = await provider.downloadToFile("models/derived/large.glb", destinationPath, {
+      maxBytes: 8 * 1024 * 1024,
+      expectedSizeBytes: body.length,
+    });
+    assert.equal(result.sizeBytes, body.length);
+    assert.equal(result.sha256, createHash("sha256").update(body).digest("hex"));
+    assert.equal((await readFile(destinationPath)).length, body.length);
+    assert.deepEqual(result.metadata, { outputsha256: "metadata-hash" });
+    assert.deepEqual(await provider.hashObject("models/derived/large.glb", {
+      maxBytes: 8 * 1024 * 1024,
+      expectedSizeBytes: body.length,
+    }), {
+      sizeBytes: body.length,
+      sha256: createHash("sha256").update(body).digest("hex"),
+    });
+  } finally {
+    await rm(destinationPath, { force: true });
+  }
 });
 
 test("R2 promotion atomically refuses a destination created during promotion", async () => {
@@ -267,174 +372,6 @@ test("R2 upload-session promotion rejects a changed source before writing final"
   assert.deepEqual(commands.map((command) => command.constructor.name), ["GetObjectCommand"]);
 });
 
-test("R2 generic write capabilities cannot enter the cleanup quarantine namespace", async () => {
-  const provider = createR2StorageProvider({
-    config,
-    client: { send: async () => { throw new Error("storage must not be called"); } },
-    getSignedUrl: async () => { throw new Error("presigner must not be called"); },
-  });
-  const operationId = randomUUID();
-  const quarantineKey = `cleanup-quarantine/${operationId}/models/source.glb`;
-  await assert.rejects(
-    provider.createPresignedUpload({ key: quarantineKey, contentType: "model/gltf-binary", expiresIn: 60 }),
-    /quarantine writes/i,
-  );
-  await assert.rejects(
-    provider.createPresignedRead({ key: quarantineKey, expiresIn: 60 }),
-    /quarantine writes/i,
-  );
-  await assert.rejects(
-    provider.promoteObject("uploads/source.glb", quarantineKey, { sourceIdentity: { etag: "etag", sizeBytes: 1 } }),
-    /quarantine writes/i,
-  );
-  assert.throws(() => provider.resolvePublicUrl(`Cleanup-Quarantine/${operationId}/models/source.glb`), /quarantine writes/i);
-});
-
-test("R2 cleanup quarantine streams an exact generation and verifies destination bytes", async () => {
-  const commands = [];
-  const sourceBody = Buffer.from("source bytes");
-  let quarantinedBody = null;
-  const operationId = randomUUID();
-  const sourceKey = "models/source.glb";
-  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
-  const provider = createR2StorageProvider({
-    config,
-    client: {
-      async send(command) {
-        commands.push(command);
-        if (command.constructor.name === "GetObjectCommand" && command.input.Key === sourceKey) {
-          assert.equal(command.input.IfMatch, '"source-etag"');
-          return {
-            Body: Readable.from([sourceBody]),
-            ContentLength: sourceBody.length,
-            ContentType: "model/gltf-binary",
-            Metadata: { purpose: "test" },
-          };
-        }
-        if (command.constructor.name === "PutObjectCommand") {
-          assert.equal(command.input.Key, quarantineKey);
-          assert.equal(command.input.IfNoneMatch, "*");
-          const chunks = [];
-          for await (const chunk of command.input.Body) chunks.push(Buffer.from(chunk));
-          quarantinedBody = Buffer.concat(chunks);
-          return { ETag: '"quarantine-etag"' };
-        }
-        if (command.constructor.name === "GetObjectCommand" && command.input.Key === quarantineKey) {
-          assert.equal(command.input.IfMatch, '"quarantine-etag"');
-          return { Body: Readable.from([quarantinedBody]), ContentLength: quarantinedBody.length };
-        }
-        throw new Error("unexpected storage command");
-      },
-    },
-  });
-
-  const result = await provider.quarantineObject(sourceKey, quarantineKey, {
-    sourceIdentity: { etag: "source-etag", sizeBytes: sourceBody.length },
-  });
-  assert.deepEqual(commands.map((command) => command.constructor.name), [
-    "GetObjectCommand",
-    "PutObjectCommand",
-    "GetObjectCommand",
-  ]);
-  assert.deepEqual(quarantinedBody, sourceBody);
-  assert.equal(result.checksum, `sha256:${createHash("sha256").update(sourceBody).digest("hex")}`);
-  assert.equal(result.etag, "quarantine-etag");
-  assert.equal(provider.capabilities.verifiedQuarantine, true);
-});
-
-test("R2 cleanup quarantine requires lowercase exact source-key mapping", async () => {
-  const operationId = randomUUID();
-  const sourceKey = "models/source.glb";
-  const provider = createR2StorageProvider({
-    config,
-    client: { send: async () => { throw new Error("storage must not be called"); } },
-  });
-  for (const destinationKey of [
-    `Cleanup-Quarantine/${operationId}/${sourceKey}`,
-    `cleanup-quarantine/${operationId}/models/wrong.glb`,
-  ]) {
-    await assert.rejects(
-      provider.quarantineObject(sourceKey, destinationKey, { sourceIdentity: { etag: "etag", sizeBytes: 1 } }),
-      /quarantine destination/,
-    );
-  }
-});
-
-test("R2 cleanup quarantine reconciles an exact destination after a lost PUT response", async () => {
-  const sourceBody = Buffer.from("ambiguous copy");
-  let destinationBody;
-  let sourceReads = 0;
-  const operationId = randomUUID();
-  const sourceKey = "models/ambiguous.glb";
-  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
-  const provider = createR2StorageProvider({
-    config,
-    client: {
-      async send(command) {
-        if (command.constructor.name === "GetObjectCommand" && command.input.Key === sourceKey) {
-          sourceReads += 1;
-          return {
-            Body: Readable.from([sourceBody]), ContentLength: sourceBody.length,
-            ContentType: "model/gltf-binary", ETag: '"source-etag"',
-          };
-        }
-        if (command.constructor.name === "PutObjectCommand") {
-          const chunks = [];
-          for await (const chunk of command.input.Body) chunks.push(Buffer.from(chunk));
-          destinationBody = Buffer.concat(chunks);
-          throw new Error("response lost");
-        }
-        if (command.constructor.name === "GetObjectCommand" && command.input.Key === quarantineKey) {
-          return {
-            Body: Readable.from([destinationBody]), ContentLength: destinationBody.length,
-            ETag: '"existing-etag"',
-          };
-        }
-        throw new Error("unexpected storage command");
-      },
-    },
-  });
-
-  const result = await provider.quarantineObject(sourceKey, quarantineKey, {
-    sourceIdentity: { etag: "source-etag", sizeBytes: sourceBody.length },
-  });
-  assert.equal(sourceReads, 2);
-  assert.equal(result.etag, "existing-etag");
-  assert.equal(result.checksum, `sha256:${createHash("sha256").update(sourceBody).digest("hex")}`);
-});
-
-test("R2 cleanup quarantine refuses a conflicting destination after a lost PUT response", async () => {
-  const sourceBody = Buffer.from("approved bytes");
-  const conflictingBody = Buffer.from("changed! bytes");
-  const operationId = randomUUID();
-  const sourceKey = "models/conflict.glb";
-  const quarantineKey = `cleanup-quarantine/${operationId}/${sourceKey}`;
-  const provider = createR2StorageProvider({
-    config,
-    client: {
-      async send(command) {
-        if (command.constructor.name === "GetObjectCommand" && command.input.Key === sourceKey) {
-          return { Body: Readable.from([sourceBody]), ContentLength: sourceBody.length, ETag: '"source-etag"' };
-        }
-        if (command.constructor.name === "PutObjectCommand") {
-          for await (const _chunk of command.input.Body) { /* simulate committed request bytes */ }
-          throw new Error("response lost");
-        }
-        if (command.constructor.name === "GetObjectCommand" && command.input.Key === quarantineKey) {
-          return { Body: Readable.from([conflictingBody]), ContentLength: conflictingBody.length, ETag: '"conflict"' };
-        }
-        throw new Error("unexpected storage command");
-      },
-    },
-  });
-  await assert.rejects(
-    provider.quarantineObject(sourceKey, quarantineKey, {
-      sourceIdentity: { etag: "source-etag", sizeBytes: sourceBody.length },
-    }),
-    (error) => error.code === "STORAGE_OBJECT_ALREADY_EXISTS",
-  );
-});
-
 test("R2 provider exposes one bounded listing page with an opaque continuation cursor", async () => {
   const commands = [];
   const responses = [
@@ -497,7 +434,10 @@ test("development public R2 provider inspects and reads assets without private c
           },
         });
       }
-      return new Response(Buffer.from("glTF"), { status: 206 });
+      return new Response(Buffer.from("glTF"), {
+        status: 206,
+        headers: { "content-length": "4" },
+      });
     },
   });
 
@@ -511,5 +451,15 @@ test("development public R2 provider inspects and reads assets without private c
   assert.deepEqual(
     await provider.readHeader("public/products/chair/model/original.glb", 4),
     Buffer.from("glTF"),
+  );
+  assert.deepEqual(
+    await provider.hashObject("public/products/chair/model/original.glb", {
+      maxBytes: 32,
+      expectedSizeBytes: 4,
+    }),
+    {
+      sizeBytes: 4,
+      sha256: createHash("sha256").update("glTF").digest("hex"),
+    },
   );
 });

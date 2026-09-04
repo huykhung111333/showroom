@@ -23,6 +23,15 @@ test("a primary click with ordinary jitter activates the same target exactly onc
   assert.equal(tracker.consumeActivation("product-1"), false);
 });
 
+test("a duplicate pointer-up does not clear a completed gesture before the scene click", () => {
+  const tracker = createViewerPointerIntentTracker();
+  tracker.begin(pointer(), "product-1");
+  tracker.end(pointer());
+  tracker.end(pointer());
+
+  assert.equal(tracker.consumeActivation("product-1"), true);
+});
+
 test("crossing the mouse threshold remains a drag even after returning to the start", () => {
   const tracker = createViewerPointerIntentTracker();
   tracker.begin(pointer(), "product-1");

@@ -21,6 +21,8 @@ import {
   RENDERER_EXPOSURE,
   SHOWROOM_VIEWER_FOV,
 } from "../canvas/sceneRenderDefaults.js";
+import { DEFAULT_EXTERIOR_CONFIG, normalizeExteriorConfig } from "../showroom-v2/windowExteriorConfig.js";
+import { getShowroomLookPreset } from "../admin/showroom-editor/showroomLookPresets.js";
 
 // Mirrors just the two draft fields a captured-viewport image can occupy
 // (thumbnailAssetId, gallery) — see markSaved's preserveDraftConfig branch
@@ -58,6 +60,7 @@ const DEFAULT_CONFIG = {
     spawnPoint: { position: [0, 0, 6], direction: [0, 0, -1] },
   },
   environmentConfig: { id: null, showBackground: false, intensity: 1, backgroundBlurriness: 0.35 },
+  exteriorConfig: DEFAULT_EXTERIOR_CONFIG,
   lightingConfig: {
     renderProfile: "studio-v2",
     ambientEnabled: true,
@@ -97,6 +100,7 @@ function normalizeConfig(config) {
   return {
     ...source,
     thumbnailAssetId: source.thumbnailAssetId ?? null,
+    exteriorConfig: normalizeExteriorConfig(source.exteriorConfig),
     gallery: normalizeGallery(source.gallery),
     placements: normalizePlacementIdentities(source.placements),
   };
@@ -113,6 +117,25 @@ function filterLockedPlacementPatch(patch) {
   );
 }
 
+// A readiness result belongs to a concrete server draft revision. Any local
+// editing command invalidates that conclusion immediately; retaining the old
+// error list would make it look current when it is not. The next successful
+// revision-bound validation replaces this small, explicit "needs checking"
+// state.
+function markChecklistStale(checklist) {
+  return {
+    ...(checklist ?? {}),
+    valid: false,
+    errors: [],
+    warnings: [],
+    stale: true,
+  };
+}
+
+function normalizeChecklist(checklist) {
+  return checklist ? { ...checklist, stale: false } : null;
+}
+
 export const useShowroomEditorStore = create((set, get) => ({
   showroomId: null,
   showroomMeta: null,
@@ -124,6 +147,10 @@ export const useShowroomEditorStore = create((set, get) => ({
   lastSyncedThumbnailAssetId: null,
   lastSyncedGallery: [],
   selectedPlacementId: null,
+  // Ordered selection keeps a primary item for the existing inspector while
+  // enabling additive/range selection without making selection an edit.
+  selectedPlacementIds: [],
+  placementClipboard: [],
   hoveredPlacementId: null,
   isDirty: false,
   autosaveStatus: "idle",
@@ -143,8 +170,10 @@ export const useShowroomEditorStore = create((set, get) => ({
       showroomMeta: showroom ?? null,
       draftConfig: config,
       draftVersion: draft?.version ?? showroom?.draft?.version ?? null,
-      checklist: checklist ?? null,
+      checklist: normalizeChecklist(checklist),
       selectedPlacementId: null,
+      selectedPlacementIds: [],
+      placementClipboard: [],
       hoveredPlacementId: null,
       isDirty: false,
       autosaveStatus: "idle",
@@ -157,8 +186,18 @@ export const useShowroomEditorStore = create((set, get) => ({
     });
   },
 
-  setChecklist(checklist) {
-    set({ checklist });
+  setChecklist(checklist, { expectedEditRevision = null, expectedDraftVersion = null } = {}) {
+    set((state) => {
+      // A validation request can finish after another edit or save. Never let
+      // that response certify a newer local draft just because it arrived late.
+      if (expectedEditRevision != null && expectedEditRevision !== state.editRevision) return state;
+      if (
+        expectedDraftVersion != null
+        && state.draftVersion != null
+        && String(expectedDraftVersion) !== String(state.draftVersion)
+      ) return state;
+      return { checklist: normalizeChecklist(checklist) };
+    });
   },
 
   // `preserveDraftConfig`: used after an autosave that deliberately sent
@@ -178,7 +217,7 @@ export const useShowroomEditorStore = create((set, get) => ({
         // newer local draftConfig and stay dirty so autosave persists it.
         return {
           draftVersion: version ?? state.draftVersion,
-          checklist: checklist ?? state.checklist,
+          checklist: checklist ? normalizeChecklist(checklist) : state.checklist,
           isDirty: true,
           autosaveStatus: "idle",
         };
@@ -186,7 +225,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       const nextConfig = configSnapshot ? normalizeConfig(configSnapshot) : state.draftConfig;
       return {
         draftVersion: version ?? state.draftVersion,
-        checklist: checklist ?? state.checklist,
+        checklist: checklist ? normalizeChecklist(checklist) : state.checklist,
         draftConfig: nextConfig,
         isDirty: false,
         autosaveStatus: "saved",
@@ -341,8 +380,37 @@ export const useShowroomEditorStore = create((set, get) => ({
     }));
   },
 
-  addPlacement(asset) {
+  applyLookPreset(presetId) {
+    const preset = getShowroomLookPreset(presetId);
+    if (!preset) return false;
+    pushCommand(set, "apply_look_preset", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        roomConfig: { ...(state.draftConfig.roomConfig ?? {}), ...clone(preset.roomConfig) },
+        // A preset changes only the environment presentation. It never assigns
+        // a catalog Environment id, so it cannot introduce a cross-tenant or
+        // non-READY asset reference into an otherwise valid draft.
+        environmentConfig: { ...(state.draftConfig.environmentConfig ?? {}), ...clone(preset.environmentConfig) },
+        lightingConfig: { ...(state.draftConfig.lightingConfig ?? {}), ...clone(preset.lightingConfig) },
+      },
+    }));
+    return true;
+  },
+
+  updateExteriorConfig(patch, label = "update_window_exterior") {
+    pushCommand(set, label, (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        exteriorConfig: normalizeExteriorConfig({ ...(state.draftConfig.exteriorConfig ?? {}), ...clone(patch) }),
+      },
+    }));
+  },
+
+  addPlacement(asset, { position: requestedPosition = [0, 0, 0] } = {}) {
     const isImage = asset.kind === "IMAGE";
+    const position = Array.isArray(requestedPosition) && requestedPosition.length === 3
+      ? requestedPosition.map((value, index) => Number.isFinite(value) ? value : [0, 0, 0][index])
+      : [0, 0, 0];
     const placement = {
       id: localId(),
       localId: localId(),
@@ -351,7 +419,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       modelUrl: asset.publicUrl,
       linkedProductId: null,
       instanceLabel: asset.metadata?.name || asset.key?.split("/").at(-1) || (isImage ? "Image" : "Product"),
-      position: [0, 0, 0],
+      position,
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
       visible: true,
@@ -369,6 +437,7 @@ export const useShowroomEditorStore = create((set, get) => ({
         placements: [...(state.draftConfig.placements ?? []), placement],
       },
       selectedPlacementId: placement.id,
+      selectedPlacementIds: [placement.id],
     }));
   },
 
@@ -392,31 +461,103 @@ export const useShowroomEditorStore = create((set, get) => ({
         ...state.draftConfig,
         placements: (state.draftConfig.placements ?? []).filter((placement) => placement.id !== id),
       },
-      selectedPlacementId: state.selectedPlacementId === id ? null : state.selectedPlacementId,
+      selectedPlacementId: state.selectedPlacementId === id
+        ? state.selectedPlacementIds.find((placementId) => placementId !== id) ?? null
+        : state.selectedPlacementId,
+      selectedPlacementIds: state.selectedPlacementIds.filter((placementId) => placementId !== id),
     }));
   },
 
   duplicatePlacement(id) {
-    const source = get().draftConfig.placements.find((placement) => placement.id === id);
-    if (!source) return;
-    const duplicate = {
-      ...clone(source),
-      id: localId(),
-      localId: localId(),
-      instanceLabel: `${source.instanceLabel ?? "Placement"} copy`,
-      position: [(source.position?.[0] ?? 0) + 0.6, source.position?.[1] ?? 0, (source.position?.[2] ?? 0) + 0.6],
-    };
-    pushCommand(set, "duplicate_placement", (state) => ({
+    get().duplicatePlacements([id]);
+  },
+
+  updatePlacements(patches, label = "update_placements") {
+    const patchMap = patches && typeof patches === "object" ? patches : {};
+    if (Object.keys(patchMap).length === 0) return;
+    pushCommand(set, label, (state) => ({
       draftConfig: {
         ...state.draftConfig,
-        placements: [...(state.draftConfig.placements ?? []), duplicate],
+        placements: (state.draftConfig.placements ?? []).map((placement) => {
+          const patch = patchMap[placement.id];
+          if (!patch) return placement;
+          const allowedPatch = placement.editorLocked ? filterLockedPlacementPatch(patch) : patch;
+          return { ...placement, ...clone(allowedPatch) };
+        }),
       },
-      selectedPlacementId: duplicate.id,
+    }), { coalesce: false });
+  },
+
+  duplicatePlacements(ids) {
+    const sources = placementSources(get().draftConfig.placements, ids);
+    if (sources.length === 0) return;
+    const duplicates = duplicatePlacementSources(sources);
+    pushCommand(set, "duplicate_placements", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        placements: [...(state.draftConfig.placements ?? []), ...duplicates],
+      },
+      selectedPlacementId: duplicates.at(-1).id,
+      selectedPlacementIds: duplicates.map((placement) => placement.id),
     }));
   },
 
-  selectPlacement(id) {
-    set({ selectedPlacementId: id });
+  removePlacements(ids) {
+    const selected = new Set(ids ?? []);
+    if (selected.size === 0) return;
+    pushCommand(set, "remove_placements", (state) => {
+      const selectedPlacementIds = state.selectedPlacementIds.filter((id) => !selected.has(id));
+      return {
+        draftConfig: {
+          ...state.draftConfig,
+          placements: (state.draftConfig.placements ?? []).filter((placement) => !selected.has(placement.id)),
+        },
+        selectedPlacementIds,
+        selectedPlacementId: selected.has(state.selectedPlacementId)
+          ? selectedPlacementIds.at(-1) ?? null
+          : state.selectedPlacementId,
+      };
+    });
+  },
+
+  copyPlacements(ids) {
+    const sources = placementSources(get().draftConfig.placements, ids);
+    set({ placementClipboard: sources.map(copyablePlacement) });
+  },
+
+  pastePlacements() {
+    const copies = get().placementClipboard;
+    if (!Array.isArray(copies) || copies.length === 0) return;
+    const duplicates = duplicatePlacementSources(copies, { suffix: " copy", offset: 0.8 });
+    pushCommand(set, "paste_placements", (state) => ({
+      draftConfig: {
+        ...state.draftConfig,
+        placements: [...(state.draftConfig.placements ?? []), ...duplicates],
+      },
+      selectedPlacementId: duplicates.at(-1).id,
+      selectedPlacementIds: duplicates.map((placement) => placement.id),
+    }));
+  },
+
+  selectPlacement(id, { additive = false, rangeIds = null } = {}) {
+    set((state) => {
+      if (!id) return { selectedPlacementId: null, selectedPlacementIds: [] };
+      if (Array.isArray(rangeIds) && rangeIds.length > 0) {
+        const ids = [...new Set(rangeIds)];
+        return { selectedPlacementId: id, selectedPlacementIds: ids };
+      }
+      if (!additive) return { selectedPlacementId: id, selectedPlacementIds: [id] };
+      const selected = state.selectedPlacementIds.includes(id);
+      const next = selected
+        ? state.selectedPlacementIds.filter((placementId) => placementId !== id)
+        : [...state.selectedPlacementIds, id];
+      return {
+        selectedPlacementId: selected
+          ? (state.selectedPlacementId === id ? next.at(-1) ?? null : state.selectedPlacementId)
+          : id,
+        selectedPlacementIds: next,
+      };
+    });
   },
 
   setHoveredPlacement(id) {
@@ -433,6 +574,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       redoStack: [...state.redoStack, command],
       isDirty: true,
       editRevision: state.editRevision + 1,
+      checklist: markChecklistStale(state.checklist),
     });
   },
 
@@ -446,6 +588,7 @@ export const useShowroomEditorStore = create((set, get) => ({
       redoStack: state.redoStack.slice(0, -1),
       isDirty: true,
       editRevision: state.editRevision + 1,
+      checklist: markChecklistStale(state.checklist),
     });
   },
 }));
@@ -454,7 +597,36 @@ function commandState(state) {
   return {
     draftConfig: clone(state.draftConfig),
     selectedPlacementId: state.selectedPlacementId,
+    selectedPlacementIds: [...state.selectedPlacementIds],
   };
+}
+
+function placementSources(placements, ids) {
+  const selected = new Set(ids ?? []);
+  return (placements ?? []).filter((placement) => selected.has(placement.id));
+}
+
+function copyablePlacement(placement) {
+  // Clipboard is internal, ephemeral authoring state. Keep only the placement
+  // contract we already validate/save; never invent a public URL as identity.
+  const copy = clone(placement);
+  delete copy.id;
+  delete copy.localId;
+  return copy;
+}
+
+function duplicatePlacementSources(sources, { suffix = " copy", offset = 0.6 } = {}) {
+  return sources.map((source, index) => ({
+    ...copyablePlacement(source),
+    id: localId(),
+    localId: localId(),
+    instanceLabel: `${source.instanceLabel ?? "Placement"}${suffix}`,
+    position: [
+      (source.position?.[0] ?? 0) + offset * (index + 1),
+      source.position?.[1] ?? 0,
+      (source.position?.[2] ?? 0) + offset * (index + 1),
+    ],
+  }));
 }
 
 function pushCommand(set, label, mutate, { coalesce: allowCoalesce = true } = {}) {
@@ -485,6 +657,7 @@ function pushCommand(set, label, mutate, { coalesce: allowCoalesce = true } = {}
       autosaveStatus: "idle",
       editRevision: state.editRevision + 1,
       lastCommandAt: now,
+      checklist: markChecklistStale(state.checklist),
     };
   });
 }

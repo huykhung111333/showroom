@@ -96,6 +96,7 @@ export function WaypointNavigation({ navigation, pointerIntent, showroom }) {
       camera,
       [entryWaypoint.position[0], entryWaypoint.position[1] + eyeHeight, entryWaypoint.position[2]],
       facingYaw,
+      entryWaypoint.facingPitch ?? 0,
     );
     yawRef.current = facingYaw;
     pitchRef.current = 0;
@@ -122,7 +123,7 @@ export function WaypointNavigation({ navigation, pointerIntent, showroom }) {
       fromYaw: yawRef.current ?? (from.facingYaw ?? 0),
       toYaw: to.facingYaw ?? 0,
       fromPitch: pitchRef.current ?? 0,
-      toPitch: 0,
+      toPitch: to.facingPitch ?? 0,
       toId: to.id,
       durationMs: computeTransitionDurationMs(distance, config),
       elapsedMs: 0,

@@ -17,9 +17,151 @@ async function openAdmin(page, path, expectConsoleError) {
   await page.addInitScript(() => window.localStorage.setItem("showroom.language", "en"));
   await page.goto(path);
   await page.getByLabel("Username").fill("testadmin");
-  await page.getByLabel("Password").fill("testpassword");
+  await page.locator('input[name="password"]').fill("testpassword");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator(".admin-login-screen").waitFor({ state: "hidden", timeout: 10_000 });
+}
+
+test("asset detail exposes bounded preview composition controls and explains the V2 gate", async ({ page, expectConsoleError }) => {
+  const headers = { "x-admin-api-key": "test-admin-key" };
+  const listed = await page.request.get(`${API_BASE_URL}/api/admin/assets?kind=MODEL&limit=50`, { headers });
+  expect(listed.ok()).toBe(true);
+  const models = (await listed.json()).data;
+  const asset = models.find((item) => item.key === "models/product.glb");
+  expect(asset).toBeTruthy();
+
+  await openAdmin(page, `/admin/assets/${encodeURIComponent(asset.id)}/edit`, expectConsoleError);
+  await expect(page.getByRole("group", { name: "Preview composition" })).toBeVisible();
+  await expect(page.getByLabel("Camera")).toHaveValue("AUTO_BOUNDS");
+  await expect(page.getByLabel("Background")).toHaveValue("AUTO_CONTRAST");
+  await expect(page.getByText("Composition overrides require Preview Worker V2.")).toBeVisible();
+
+  await page.getByLabel("Background").selectOption("STUDIO_DARK");
+  expectConsoleError("Failed to load resource: the server responded with a status of 409 (Conflict)");
+  const responsePromise = page.waitForResponse((response) => (
+    response.url().endsWith(`/api/admin/assets/${asset.id}/preview/regenerate`)
+    && response.request().method() === "POST"
+  ));
+  await page.getByRole("button", { name: "Regenerate preview" }).last().click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(409);
+  await expect(page.getByText("Preview render profiles require Preview Worker V2")).toBeVisible();
+});
+
+async function assertOpsOverviewLayout(page) {
+  const layout = await page.evaluate(() => {
+    const main = document.querySelector(".admin-main");
+    const overview = document.querySelector(".admin-ops");
+    const summary = document.querySelector(".admin-ops-summary");
+    const tabs = document.querySelector(".admin-ops-tabs");
+    const panels = [...document.querySelectorAll(".admin-ops-panel")];
+    const mainRect = main?.getBoundingClientRect();
+    const overviewRect = overview?.getBoundingClientRect();
+    return {
+      documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      mainOverflow: (main?.scrollWidth ?? 0) - (main?.clientWidth ?? 0),
+      overviewFitsMain: Boolean(mainRect && overviewRect && overviewRect.left >= mainRect.left && overviewRect.right <= mainRect.right + 1),
+      summaryColumns: summary ? getComputedStyle(summary).gridTemplateColumns.split(" ").length : 0,
+      tabCount: tabs?.querySelectorAll('[role="tab"]').length ?? 0,
+      panelsInsideOverview: panels.every((panel) => {
+        const rect = panel.getBoundingClientRect();
+        return overviewRect && rect.left >= overviewRect.left && rect.right <= overviewRect.right + 1;
+      }),
+    };
+  });
+
+  expect(layout.documentOverflow).toBeLessThanOrEqual(0);
+  expect(layout.mainOverflow).toBeLessThanOrEqual(1);
+  expect(layout.overviewFitsMain).toBe(true);
+  expect(layout.panelsInsideOverview).toBe(true);
+  return layout;
+}
+
+async function assertIssueGroupLayout(page) {
+  const layout = await page.locator(".admin-ops-issue-group").first().evaluate((row) => {
+    const severity = row.querySelector(".admin-ops-severity");
+    const copy = row.querySelector(".admin-ops-issue-group__copy");
+    const meta = row.querySelector(".admin-ops-issue-group__meta");
+    const rowRect = row.getBoundingClientRect();
+    return {
+      display: getComputedStyle(row).display,
+      height: rowRect.height,
+      severityWidth: severity.getBoundingClientRect().width,
+      severityOffset: severity.getBoundingClientRect().left - rowRect.left,
+      copyOffset: copy.getBoundingClientRect().left - rowRect.left,
+      metaOffset: meta.getBoundingClientRect().left - rowRect.left,
+    };
+  });
+
+  expect(layout.display).toBe("flex");
+  expect(layout.height).toBeLessThanOrEqual(56);
+  expect(layout.severityWidth).toBeLessThanOrEqual(144);
+  expect(layout.severityOffset).toBeLessThanOrEqual(16);
+  expect(layout.copyOffset).toBeGreaterThan(layout.severityOffset);
+  expect(layout.metaOffset).toBeGreaterThan(layout.copyOffset);
+}
+
+async function assertAttentionHierarchy(page) {
+  const hierarchy = await page.locator(".admin-ops-panel--attention").evaluate((panel) => {
+    const summary = panel.querySelector(".admin-ops-severity-summary");
+    const total = panel.querySelector(".admin-ops-attention-total strong");
+    const critical = panel.querySelector(".admin-ops-severity-summary__item--critical strong");
+    const criticalCard = panel.querySelector(".admin-ops-severity-summary__item--critical");
+    const warningCard = panel.querySelector(".admin-ops-severity-summary__item--warning");
+    const distribution = panel.querySelector(".admin-ops-issue-distribution__bar");
+    return {
+      hasCriticalQueue: Boolean(critical),
+      totalFontSize: Number.parseFloat(getComputedStyle(total).fontSize),
+      criticalFontSize: Number.parseFloat(getComputedStyle(critical).fontSize),
+      summaryDisplay: getComputedStyle(summary).display,
+      summaryWidth: summary.getBoundingClientRect().width,
+      criticalWidth: criticalCard.getBoundingClientRect().width,
+      warningWidth: warningCard.getBoundingClientRect().width,
+      distributionHeight: distribution.getBoundingClientRect().height,
+    };
+  });
+
+  expect(hierarchy.hasCriticalQueue).toBe(true);
+  expect(hierarchy.totalFontSize).toBeGreaterThan(hierarchy.criticalFontSize);
+  expect(hierarchy.summaryDisplay).toBe("flex");
+  expect(hierarchy.criticalWidth).toBeLessThan(hierarchy.summaryWidth / 2);
+  expect(hierarchy.warningWidth).toBeLessThan(hierarchy.summaryWidth / 2);
+  expect(hierarchy.distributionHeight).toBeLessThanOrEqual(8);
+}
+
+async function assertOpsHeaderRail(page) {
+  const rail = await page.locator(".admin-ops-header__meta").evaluate((metadata) => {
+    const status = metadata.querySelector(".admin-ops-system-status");
+    const updated = metadata.querySelector(".admin-ops-header__updated");
+    const statusRect = status.getBoundingClientRect();
+    const updatedRect = updated.getBoundingClientRect();
+    return {
+      display: getComputedStyle(metadata).display,
+      sameRow: Math.abs((statusRect.top + statusRect.height / 2) - (updatedRect.top + updatedRect.height / 2)) <= 2,
+      height: metadata.getBoundingClientRect().height,
+    };
+  });
+
+  expect(rail.display).toBe("flex");
+  expect(rail.sameRow).toBe(true);
+  expect(rail.height).toBeLessThanOrEqual(44);
+}
+
+async function assertAdminShellHeaderAlignment(page) {
+  const alignment = await page.evaluate(() => {
+    const sidebarBrand = document.querySelector(".admin-sidebar-brand");
+    const topbar = document.querySelector(".admin-topbar");
+    const brandRect = sidebarBrand?.getBoundingClientRect();
+    const topbarRect = topbar?.getBoundingClientRect();
+
+    return {
+      bottomDelta: Math.abs((brandRect?.bottom ?? 0) - (topbarRect?.bottom ?? 0)),
+      heightDelta: Math.abs((brandRect?.height ?? 0) - (topbarRect?.height ?? 0)),
+    };
+  });
+
+  expect(alignment.bottomDelta).toBeLessThanOrEqual(1);
+  expect(alignment.heightDelta).toBeLessThanOrEqual(1);
 }
 
 test("admin login recovers from a stale session cookie and reload restores the new session", async ({
@@ -55,10 +197,78 @@ test("admin login recovers from a stale session cookie and reload restores the n
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
-test("ops overview renders operational summary and shortcut filters", async ({ page, expectConsoleError }) => {
+test("admin auth bootstrap explains loading and provides actionable recovery", async ({
+  expectConsoleError,
+  expectCoreApiFailure,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("showroom.language", "en");
+    window.localStorage.setItem("showroom.adminTheme", "light");
+  });
+
+  let releaseAuthProbe;
+  const authProbeGate = new Promise((resolve) => { releaseAuthProbe = resolve; });
+  await page.route("**/api/admin/auth/me", async (route) => {
+    await authProbeGate;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "SERVICE_UNAVAILABLE" }),
+    });
+  });
+
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Opening the Admin workspace" })).toBeVisible();
+  await expect(page.locator(".admin-list-loading")).toHaveCount(0);
+  await expect(page.locator(".admin-auth-state")).toHaveAttribute("aria-busy", "true");
+  await assertNoSeriousA11yViolations(page);
+
+  expectCoreApiFailure({ method: "GET", pathname: "/api/admin/auth/me", status: 503 });
+  expectCoreApiFailure({ method: "GET", pathname: "/api/admin/auth/me", status: 503 });
+  expectConsoleError("Failed to load resource: the server responded with a status of 503 (Service Unavailable)");
+  expectConsoleError("Failed to load resource: the server responded with a status of 503 (Service Unavailable)");
+  releaseAuthProbe();
+
+  await expect(page.getByRole("heading", { name: "Unable to verify your session" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry connection" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to sign in" })).toBeVisible();
+  const authLayout = await page.evaluate(() => {
+    const card = document.querySelector(".admin-auth-state")?.getBoundingClientRect();
+    const heading = document.querySelector(".admin-auth-state h1")?.getBoundingClientRect();
+    const description = document.querySelector(".admin-auth-state__description")?.getBoundingClientRect();
+    return {
+      cardFits: Boolean(card && card.left >= 0 && card.right <= innerWidth && card.top >= 0 && card.bottom <= innerHeight),
+      copyDoesNotOverlap: Boolean(heading && description && heading.bottom <= description.top),
+      documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(authLayout).toEqual({ cardFits: true, copyDoesNotOverlap: true, documentOverflow: 0 });
+
+  expectCoreApiFailure({ method: "GET", pathname: "/api/admin/auth/me", status: 503 });
+  expectConsoleError("Failed to load resource: the server responded with a status of 503 (Service Unavailable)");
+  await page.getByRole("button", { name: "Retry connection" }).click();
+  await expect(page.getByRole("heading", { name: "Opening the Admin workspace" })).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("heading", { name: "Opening the Admin workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unable to verify your session" })).toBeVisible();
+  await expect(page.getByText("The latest retry still could not reach the Admin service.")).toBeVisible();
+
+  await page.getByRole("button", { name: "VI" }).click();
+  await expect(page.getByRole("heading", { name: "Không thể xác minh phiên đăng nhập" })).toBeVisible();
+  await expect(page.getByText("Lần thử gần nhất vẫn chưa kết nối được với dịch vụ quản trị.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thử kết nối lại" })).toBeVisible();
+  await assertNoSeriousA11yViolations(page);
+
+  await page.getByRole("button", { name: "Về màn hình đăng nhập" }).click();
+  await expect(page.getByLabel("Tên đăng nhập")).toBeVisible();
+});
+
+test("ops overview renders operational summary and shortcut filters", async ({ page, expectConsoleError }, testInfo) => {
+  const recentAuditTimestamp = new Date().toISOString();
   const products = [
-    { id: "chair", name: "Chair", status: "PUBLISHED", modelAsset: { status: "READY" }, updatedAt: "2026-07-01T10:00:00.000Z" },
-    { id: "draft-table", name: "Draft Table", status: "DRAFT", modelAsset: { status: "INVALID" }, updatedAt: "2026-06-20T10:00:00.000Z" },
+    { id: "chair", name: "Chair", status: "PUBLISHED", modelAsset: { id: "asset-ready", key: "models/chair.glb", kind: "MODEL", status: "READY" }, updatedAt: "2026-07-01T10:00:00.000Z" },
+    { id: "draft-table", name: "Draft Table", status: "DRAFT", modelAsset: { id: "asset-invalid", key: "models/broken.glb", kind: "MODEL", status: "INVALID" }, updatedAt: "2026-06-20T10:00:00.000Z" },
   ];
   const showrooms = [
     {
@@ -164,7 +374,10 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(asset) });
       return;
     }
-    await route.fulfill({ contentType: "application/json", body: JSON.stringify(assets) });
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: assets, total: assets.length, limit: 100, offset: 0 }),
+    });
   });
   await page.route("**/api/admin/audit-events**", async (route) => {
     await route.fulfill({
@@ -177,28 +390,86 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
           targetId: "draft-table",
           actor: "testadmin",
           success: false,
-          timestamp: "2026-07-01T10:00:00.000Z",
+          timestamp: recentAuditTimestamp,
         }],
         pagination: { limit: 20, offset: 0, total: 1, nextOffset: null },
       }),
     });
   });
-  // This response deliberately contains a public thumbnail so the overview
-  // exercises its preview rendering. Keep it local to the browser test: the
-  // example host is not resolvable on GitHub-hosted runners, which otherwise
-  // turns a mocked-data test into a DNS-dependent console error.
-  await page.route("https://assets.example/**", (route) => route.fulfill({
-    contentType: "image/png",
-    body: Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-      "base64",
-    ),
-  }));
+  await page.route("https://assets.example/**", async (route) => {
+    await route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+  });
 
   await openAdmin(page, "/admin", expectConsoleError);
   await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
+  await expect(page.getByText("1 failed event", { exact: true })).toBeVisible();
+  const themeSwitcher = page.getByTestId("theme-switcher");
+  const languageSwitcher = page.getByTestId("language-switcher");
+  const themeCases = [
+    { index: 2, theme: "dark" },
+    { index: 1, theme: "light" },
+  ];
+  const languageCases = [
+    { code: "EN", heading: "Operations Overview", status: "Critical attention", severity: "Critical", action: "Product published" },
+    { code: "VI", heading: "Tổng Quan Vận Hành", status: "Cần xử lý khẩn cấp", severity: "Nghiêm trọng", action: "Đã xuất bản sản phẩm" },
+  ];
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const themeCase of themeCases) {
+    await themeSwitcher.locator("button").nth(themeCase.index).click();
+    await expect(page.locator("html")).toHaveAttribute("data-admin-theme", themeCase.theme);
+    for (const languageCase of languageCases) {
+      const before = await page.locator(".admin-ops-tabs-shell").boundingBox();
+      await languageSwitcher.getByRole("button", { name: languageCase.code }).click();
+      await page.getByRole("tab", { name: /Attention|Cần xử lý/ }).click();
+      await expect(page.getByRole("heading", { name: languageCase.heading })).toBeVisible();
+      await expect(page.getByText(languageCase.status, { exact: true })).toBeVisible();
+      await assertAdminShellHeaderAlignment(page);
+      await assertOpsHeaderRail(page);
+      await assertIssueGroupLayout(page);
+      await assertAttentionHierarchy(page);
+      await expect(page.getByText(languageCase.severity, { exact: true }).first()).toBeVisible();
+      await page.getByRole("tab", { name: /Activity|Hoạt động/ }).click();
+      await expect(page.getByText(languageCase.action, { exact: true })).toBeVisible();
+      await page.getByRole("tab", { name: /Attention|Cần xử lý/ }).click();
+      const after = await page.locator(".admin-ops-tabs-shell").boundingBox();
+      expect(after?.x).toBeCloseTo(before?.x ?? 0, 0);
+      expect(after?.width).toBeCloseTo(before?.width ?? 0, 0);
+      await assertOpsOverviewLayout(page);
+      await assertNoSeriousA11yViolations(page);
+      if (process.env.CAPTURE_OPS_QA === "1") {
+        await page.screenshot({
+          path: testInfo.outputPath(`ops-${themeCase.theme}-${languageCase.code.toLowerCase()}.png`),
+          fullPage: true,
+        });
+        const main = page.locator(".admin-main");
+        await main.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+        await page.screenshot({ path: testInfo.outputPath(`ops-${themeCase.theme}-${languageCase.code.toLowerCase()}-lower.png`) });
+        await main.evaluate((element) => element.scrollTo({ top: 0 }));
+      }
+    }
+  }
+
+  await languageSwitcher.getByRole("button", { name: "EN" }).click();
+  for (const viewport of [
+    { width: 1024, height: 768, summaryColumns: 2 },
+    { width: 1280, height: 800, summaryColumns: 4 },
+    { width: 1440, height: 900, summaryColumns: 4 },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect(page.locator(".admin-desktop-gate")).toBeHidden();
+    const layout = await assertOpsOverviewLayout(page);
+    expect(layout.summaryColumns).toBe(viewport.summaryColumns);
+    expect(layout.tabCount).toBe(4);
+  }
+
   await expect(page.getByRole("button", { name: /Asset issues/ })).toContainText("1");
-  await expect(page.getByText("Invalid asset is referenced")).toBeVisible();
   await page.getByRole("button", { name: /Asset issues/ }).click();
   await expect(page).toHaveURL(/\/admin\/assets\?status=INVALID/);
 
@@ -207,20 +478,102 @@ test("ops overview renders operational summary and shortcut filters", async ({ p
   // — Phase 4b dropped the `image` filter — so the summary count next to
   // it in Asset Health is plain text, not a dead link).
   await page.goBack();
-  await expect(page).toHaveURL(/\/admin$/);
-  const missingPreviewRow = page.locator("tr", { hasText: "models/stool.glb" });
+  await expect(page).toHaveURL(/\/admin(?:\?view=attention)?$/);
+  await page.getByRole("button", { name: /Show 1 more groups/ }).click();
+  const missingPreviewRow = page.getByRole("button", { name: /Missing preview image/ });
   await expect(missingPreviewRow).toBeVisible();
-  await missingPreviewRow.getByRole("button", { name: "Open asset" }).click();
+  await missingPreviewRow.click();
   await expect(page).toHaveURL(/\/admin\/assets\/asset-no-preview\/edit/);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(/\/admin(?:\?view=attention)?$/);
+  await page.getByRole("tab", { name: /Assets/ }).click();
+  await expect(page).toHaveURL(/\/admin\?view=assets/);
   await expect(page.getByText("1 missing preview")).toBeVisible();
   await expect(page.getByText("1 missing preview")).not.toHaveRole("button");
 
   // A Publish Readiness row links into its own pre-filtered list too.
   await page.getByRole("button", { name: /Product drafts/i }).click();
   await expect(page).toHaveURL(/\/admin\/products\?status=DRAFT/);
+});
+
+test("ops overview presents empty, loading, refreshing, and partial-data states", async ({ page, expectConsoleError, expectCoreApiFailure }) => {
+  let delayProductsMs = 250;
+  let failProducts = false;
+  const emptyCounts = { total: 0, draft: 0, published: 0, archived: 0, unlisted: 0 };
+  const emptyBucket = { total: 0, items: [] };
+
+  await page.route("**/api/admin/products**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith("/status-counts")) {
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(emptyCounts) });
+      return;
+    }
+    if (delayProductsMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayProductsMs));
+      delayProductsMs = 0;
+    }
+    if (failProducts) {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Unavailable" }) });
+      return;
+    }
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: [], total: 0, limit: 100, offset: 0 }) });
+  });
+  await page.route("**/api/admin/showrooms**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const pathname = new URL(route.request().url()).pathname;
+    const body = pathname.endsWith("/status-counts")
+      ? emptyCounts
+      : { data: [], total: 0, limit: 100, offset: 0 };
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await page.route("**/api/admin/assets**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith("/status-counts")) {
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify({ total: 0, ready: 0, pending: 0, invalid: 0, missing: 0 }) });
+      return;
+    }
+    if (pathname.endsWith("/triage")) {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          missingPreviews: emptyBucket,
+          failedPreviews: emptyBucket,
+          largeAssets: emptyBucket,
+          invalidOrMissing: emptyBucket,
+          stalePending: emptyBucket,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: [], total: 0, limit: 100, offset: 0 }) });
+  });
+  await page.route("**/api/admin/audit-events**", async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ items: [], pagination: { limit: 20, offset: 0, total: 0, nextOffset: null } }),
+    });
+  });
+  await openAdmin(page, "/admin", expectConsoleError);
+  await expect(page.locator(".admin-ops-summary-card--skeleton")).toHaveCount(4);
+  await expect(page.getByText("Systems ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("No publish or asset blockers found in the loaded data.")).toBeVisible();
+  await page.getByRole("tab", { name: "Activity" }).click();
+  await expect(page.getByText("No audit events loaded.")).toBeVisible();
+
+  await page.getByTestId("language-switcher").getByRole("button", { name: "VI" }).click();
+  failProducts = true;
+  delayProductsMs = 300;
+  expectCoreApiFailure({ method: "GET", pathname: "/api/admin/products", status: 503 });
+  expectConsoleError("Failed to load resource: the server responded with a status of 503 (Service Unavailable)");
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect(page.getByRole("button", { name: "Đang làm mới" })).toBeDisabled();
+  await expect(page.getByText("Dữ liệu chưa đầy đủ", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Products" })).toBeVisible();
+  await assertOpsOverviewLayout(page);
+  await assertNoSeriousA11yViolations(page);
 });
 
 test("structured product editors render and protect references and JSON state", async ({ page, expectConsoleError }) => {
@@ -542,13 +895,14 @@ test("organization admin: create, search by URL, sort, and disable/enable", asyn
 });
 
 test("account navigation keeps the sticky toolbar fixed while the next list loads", async ({ page, expectConsoleError }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
   const organizations = Array.from({ length: 20 }, (_, index) => ({
     id: `layout-org-${index}`,
     name: `Layout Organization ${index}`,
     slug: `layout-organization-${index}`,
     status: "ACTIVE",
   }));
-  const users = Array.from({ length: 20 }, (_, index) => ({
+  const users = Array.from({ length: 60 }, (_, index) => ({
     id: `layout-user-${index}`,
     email: `layout-user-${index}@example.com`,
     displayName: `Layout User ${index}`,
@@ -588,37 +942,42 @@ test("account navigation keeps the sticky toolbar fixed while the next list load
   const loadingY = (await toolbar.boundingBox()).y;
   const loadingHeight = await main.evaluate((element) => element.scrollHeight);
   releaseUsers();
-  await expect(page.locator(".admin-users-table tbody tr")).toHaveCount(20);
+  await expect(page.locator(".admin-users-table tbody tr")).toHaveCount(60);
   const loadedY = (await toolbar.boundingBox()).y;
   const loadedHeight = await main.evaluate((element) => element.scrollHeight);
 
+  expect(Math.abs(loadedY - loadingY)).toBeLessThan(1);
+  expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThan(80);
+
   const scrollLayout = await page.evaluate(() => {
     const adminMain = document.querySelector(".admin-main");
+    const tableWrapper = document.querySelector(".admin-account-route-panel:not([hidden]) .admin-table-wrapper");
     return {
       documentHeight: document.documentElement.scrollHeight,
       viewportHeight: document.documentElement.clientHeight,
-      viewportWidth: window.innerWidth,
-      documentWidth: document.documentElement.clientWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: document.documentElement.clientWidth,
       bodyHeight: document.body.scrollHeight,
       bodyViewportHeight: document.body.clientHeight,
-      mainOverflowY: getComputedStyle(adminMain).overflowY,
-      mainScrollbarWidth: getComputedStyle(adminMain).scrollbarWidth,
-      mainScrollHeight: adminMain.scrollHeight,
-      mainClientHeight: adminMain.clientHeight,
+      mainOverflowY: adminMain ? getComputedStyle(adminMain).overflowY : null,
+      mainScrollbarWidth: adminMain ? getComputedStyle(adminMain).scrollbarWidth : null,
+      tableOverflowY: tableWrapper ? getComputedStyle(tableWrapper).overflowY : null,
+      tableScrollHeight: tableWrapper?.scrollHeight ?? 0,
+      tableClientHeight: tableWrapper?.clientHeight ?? 0,
     };
   });
 
-  expect(Math.abs(loadedY - loadingY)).toBeLessThan(1);
-  expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThan(80);
   expect(scrollLayout.documentHeight).toBe(scrollLayout.viewportHeight);
   expect(scrollLayout.documentWidth).toBe(scrollLayout.viewportWidth);
   expect(scrollLayout.bodyHeight).toBe(scrollLayout.bodyViewportHeight);
   expect(scrollLayout.mainOverflowY).toBe("auto");
   expect(scrollLayout.mainScrollbarWidth).toBe("none");
-  expect(scrollLayout.mainScrollHeight).toBeGreaterThan(scrollLayout.mainClientHeight);
+  expect(scrollLayout.tableOverflowY).toBe("auto");
+  expect(scrollLayout.tableScrollHeight).toBeGreaterThan(scrollLayout.tableClientHeight);
 
-  await main.evaluate((element) => { element.scrollTop = 200; });
-  await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  const activeTable = page.locator(".admin-account-route-panel:not([hidden]) .admin-table-wrapper");
+  await activeTable.evaluate((element) => { element.scrollTop = 200; });
+  await expect.poll(() => activeTable.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 });
 
 test("user admin: create, edit, and disable/enable via the action menu", async ({ page, expectConsoleError }) => {
@@ -679,7 +1038,7 @@ test("showroom admin: list search, sort, and the row action menu", async ({ page
     await expect(page.getByRole("row", { name: nameA })).toBeVisible();
     await expect(page.getByRole("row", { name: nameB })).toBeVisible();
 
-    await page.getByRole("button", { name: "Name" }).click();
+    await page.locator("thead").getByRole("button", { name: "Showroom", exact: true }).click();
     await expect(page).toHaveURL(/sort=name&order=asc/);
     await expect(page.locator("tbody tr").first()).toContainText(nameB);
 
@@ -736,10 +1095,14 @@ test("asset admin create, validate, edit, list, and delete flow", async ({ page,
   await editDialog.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/admin\/assets$/);
 
-  await expect(page.getByRole("row", { name: new RegExp(key) })).toContainText("MISSING");
-  await expect(page.locator(".badge--ready").first()).toBeVisible();
+  // The catalog is paginated, so locate the freshly-created asset through
+  // the same server-side query an operator would use rather than assuming it
+  // remains inside the first 20 rows after other E2E fixtures were created.
+  await page.goto(`/admin/assets?q=${encodeURIComponent(key)}`);
+  const assetFilename = key.split("/").at(-1);
+  await expect(page.getByRole("row", { name: new RegExp(assetFilename) })).toContainText("MISSING");
 
-  const assetRow = page.getByRole("row", { name: new RegExp(key) });
+  const assetRow = page.getByRole("row", { name: new RegExp(assetFilename) });
   // Edit is a secondary row action behind the overflow menu — only "Validate
   // asset" is the row's one directly visible CTA (Phase 4 rebuild).
   await assetRow.getByRole("button", { name: "More actions" }).click();
@@ -808,7 +1171,7 @@ test("asset upload validates files and completes READY with mocked progress", as
   await expect(uploadDialog.getByLabel(/Storage key/)).toHaveValue(/^models\/binhhoa-[a-z0-9]{8}\.glb$/);
   await uploadDialog.getByRole("button", { name: "Upload Asset" }).click();
   await expect(page.getByRole("dialog", { name: "Upload Asset" })).toBeHidden();
-  await expect(page).toHaveURL(/\/admin\/assets$/);
+  await expect(page).toHaveURL(/\/admin\/assets\?message=Asset\+uploaded/);
   await expect(page.getByText("Asset uploaded.")).toBeVisible();
 });
 
@@ -967,9 +1330,32 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
 
   const table = page.locator(".admin-assets-table");
   await expect(table.locator("tbody tr")).toHaveCount(4);
+  await expect(page.getByRole("searchbox", { name: "Search assets by name, key, or MIME type" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Preview" })).toHaveCount(1);
+  await expect(table.locator("thead th")).toHaveCount(8);
+
+  const toolbar = page.locator(".admin-list-toolbar");
+  await toolbar.getByRole("button", { name: "More actions", exact: true }).click();
+  const toolbarMenu = page.locator(".admin-list-toolbar .admin-action-menu__popover");
+  await expect(toolbarMenu).toBeVisible();
+  expect(await toolbarMenu.locator("[role=menuitem]").evaluate((item) => {
+    const bounds = item.getBoundingClientRect();
+    const element = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    return Boolean(element?.closest(".admin-list-toolbar .admin-action-menu__popover"));
+  })).toBe(true);
+  await toolbar.getByRole("button", { name: "More actions", exact: true }).click();
+
   await expect(table.locator("tbody tr", { hasText: "Hero image" }).locator("img")).toHaveCount(1);
   await expect(table.locator("tbody tr", { hasText: "Chair model" }).locator("img")).toHaveCount(0);
   await expect(table.locator("tbody tr", { hasText: "Legacy product asset" })).toBeVisible();
+  await expect(table.getByRole("button", { name: "Validate Chair model" })).toBeVisible();
+
+  const rowPresentation = await table.locator("tbody tr", { hasText: "Studio HDR" }).evaluate((row) => ({
+    className: row.className,
+    height: Math.round(row.getBoundingClientRect().height),
+  }));
+  expect(rowPresentation.className).toBe("admin-assets-row");
+  expect(rowPresentation.height).toBeLessThanOrEqual(72);
 
   await page.getByPlaceholder("Search by name, key, or MIME type...").fill("Hero");
   await expect(table.locator("tbody tr")).toHaveCount(1, { timeout: 15_000 });
@@ -978,6 +1364,8 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(table.locator("tbody tr")).toHaveCount(4, { timeout: 15_000 });
 
   const filters = page.locator(".admin-assets-filters");
+  await page.getByRole("button", { name: "Filters" }).click();
+  await expect(filters).toBeVisible();
   await filters.getByLabel("Kind").selectOption("IMAGE");
   await expect(table.locator("tbody tr")).toHaveCount(1);
   await expect(table.locator("tbody tr")).toContainText("Hero image");
@@ -988,9 +1376,9 @@ test("asset admin renders upload and edit as modals, supports table filters, ima
   await expect(table.locator("tbody tr")).toContainText("Chair model");
   await filters.getByLabel("Validated").selectOption("");
 
-  await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
-  await table.locator("thead tr").first().getByRole("button", { name: /^File/ }).click();
-  await expect(table.locator("tbody tr").first()).toContainText("Studio HDR");
+  await table.locator("thead .admin-table-sort").first().click();
+  await table.locator("thead .admin-table-sort").first().click();
+  await expect(table.locator("tbody tr").first()).toContainText("Legacy product asset");
 
   const validatePromise = page.waitForResponse("**/api/admin/assets/validate-all");
   await page.getByRole("button", { name: "Validate all" }).click();

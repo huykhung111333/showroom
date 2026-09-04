@@ -36,7 +36,11 @@ const testUrl = new URL(ROOT_DATABASE_URL);
 testUrl.pathname = `/${E2E_DATABASE}`;
 const E2E_DATABASE_URL = testUrl.toString();
 
-const storageDirectory = path.resolve(backendDir, "storage");
+// Keep disposable browser-test bytes separate from backend/storage, which is
+// also used by local development. Teardown may safely remove this directory.
+const storageDirectory = process.env.TEST_LOCAL_STORAGE_DIRECTORY?.trim()
+  ? path.resolve(process.env.TEST_LOCAL_STORAGE_DIRECTORY)
+  : path.resolve(backendDir, ".e2e-storage");
 
 const admin = new pg.Client({ connectionString: adminUrl.toString() });
 await admin.connect();
@@ -58,6 +62,13 @@ await mkdir(path.join(storageDirectory, "hdr"), { recursive: true });
 await mkdir(path.join(storageDirectory, "environments"), { recursive: true });
 await writeFile(path.join(storageDirectory, "models", "product.glb"), glbFixture());
 await writeFile(path.join(storageDirectory, "models", "table.glb"), glbFixture());
+// This model deliberately has no seeded Product. It allows editor E2E tests
+// to exercise the real "create Product from placement" recovery path without
+// making the renderer fetch a non-existent fixture URL.
+await writeFile(path.join(storageDirectory, "models", "e2e-product-source.glb"), glbFixture());
+for (let index = 0; index < 101; index += 1) {
+  await writeFile(path.join(storageDirectory, "models", `e2e-editor-paging-${String(index).padStart(3, "0")}.glb`), glbFixture());
+}
 await writeFile(path.join(storageDirectory, "images", "chair-gallery.png"), pngFixture());
 await writeFile(path.join(storageDirectory, "hdr", "studio.hdr"), hdrFixture());
 await writeFile(path.join(storageDirectory, "hdr", "garden.hdr"), hdrFixture());

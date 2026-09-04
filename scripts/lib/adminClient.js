@@ -12,10 +12,10 @@
  */
 
 /**
- * @param {{ apiBase: string, username: string, password: string }} opts
+ * @param {{ apiBase: string, username: string, password: string, fetchImpl?: typeof fetch }} opts
  * @returns {{ adminFetch(path: string, options?: RequestInit): Promise<{ status: number, ok: boolean, body: unknown, requestId: string|null }> }}
  */
-export function createAdminClient({ apiBase, username, password }) {
+export function createAdminClient({ apiBase, username, password, fetchImpl = globalThis.fetch }) {
   const base = apiBase.replace(/\/+$/, "");
   const requestTimeoutMs = 20_000;
   const cookieJar = new Map();
@@ -23,7 +23,7 @@ export function createAdminClient({ apiBase, username, password }) {
   let loggedIn = false;
 
   async function login() {
-    const res = await fetch(`${base}/api/admin/auth/login`, {
+    const res = await fetchImpl(`${base}/api/admin/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ emailOrUsername: username, password }),
@@ -48,7 +48,7 @@ export function createAdminClient({ apiBase, username, password }) {
       ...(cookieHeader() ? { Cookie: cookieHeader() } : {}),
       ...(isUnsafe(method) && csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
     };
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetchImpl(`${base}${path}`, {
       ...options,
       headers,
       signal: options.signal ?? AbortSignal.timeout(requestTimeoutMs),

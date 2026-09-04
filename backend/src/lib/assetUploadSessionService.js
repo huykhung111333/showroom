@@ -1,13 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import prisma from "./prisma.js";
 import { assetReferenceInclude, inspectAssetCandidate, serializeAsset } from "./assetService.js";
-import { enqueuePrimaryPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
+import { enqueueAutomaticPreviewJob, PREVIEWABLE_ASSET_KINDS } from "./assetPreviewService.js";
 import { validateUploadDeclaration } from "./assetRules.js";
 import { storageConfig, storageProvider } from "./storageProvider.js";
 import { canAccessResource } from "./authz.js";
 import { ApiError } from "../middleware/errors.js";
 import { MissingStorageObjectError } from "./storageErrors.js";
-import { withAssetPresignLease } from "./assetCleanupMaintenance.js";
 import {
   computeUploadSessionCleanupDeadline,
   UPLOAD_CAPABILITY_GRACE_MS,
@@ -22,18 +21,6 @@ export async function createAssetUploadSession(req, input, {
   now = () => new Date(),
 } = {}) {
   assertDirectUpload(storage);
-  return withAssetPresignLease(client, {
-    scope: "ASSET_UPLOAD_SESSION",
-    maxTtlSeconds: storageConfig.presignedUploadTtlSeconds,
-    now,
-  }, () => createAssetUploadSessionWithin(req, input, {
-    client,
-    storage,
-    now,
-  }));
-}
-
-async function createAssetUploadSessionWithin(req, input, { client, storage, now }) {
   const requestedKey = storage.validateKey(input.key);
   validateUploadDeclaration({
     ...input,
@@ -316,7 +303,11 @@ export async function completeAssetUploadSession(req, sessionId, {
           mimeType: inspection.mimeType,
           sizeBytes: BigInt(inspection.sizeBytes),
           checksum: inspection.checksum ?? null,
-          metadata: inspection.metadata,
+          contentSha256: inspection.contentSha256 ?? null,
+          metadata: {
+            ...inspection.metadata,
+            name: session.name?.trim() || session.filename,
+          },
           validationErrors: null,
           lastValidatedAt: completedAt,
           organizationId: session.organizationId,
@@ -398,7 +389,7 @@ function serializeSession(req, session, upload) {
 
 async function ensureCompletedSessionPreview(req, session, client) {
   if (session.asset && PREVIEWABLE_ASSET_KINDS.has(session.asset.kind)) {
-    await enqueuePrimaryPreviewJob(session.asset, "upload-session-complete", client);
+    await enqueueAutomaticPreviewJob(session.asset, "upload-session-complete", client);
     session = await requireSession(client, session.id);
   }
   return serializeSession(req, session, null);

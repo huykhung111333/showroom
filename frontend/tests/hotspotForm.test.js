@@ -66,8 +66,8 @@ describe("HotspotForm media (T3.1)", () => {
     );
   });
 
-  it("picks images from the existing asset library (loadAdminAssets), never free-typed URLs", () => {
-    assert.ok(formSource.includes("loadAdminAssets"), "reuses the admin asset library API");
+  it("picks images from the paginated asset library, never free-typed URLs", () => {
+    assert.ok(formSource.includes("loadAdminAssetsPage"), "reuses the paginated admin asset library API");
     assert.ok(formSource.includes('kind: "IMAGE"'), "restricts the picker to IMAGE assets");
   });
 

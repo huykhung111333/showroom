@@ -2,6 +2,7 @@
 import "dotenv/config";
 import prisma from "../src/lib/prisma.js";
 import { backfillPrimaryPreviewJobs, PREVIEW_BACKFILL_LIMIT_MAX } from "../src/lib/assetPreviewService.js";
+import { stopPreviewBoss } from "../src/lib/previewQueue.js";
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -10,7 +11,10 @@ async function main() {
     limit: args.limit ?? 50,
     onlyMissing: args.onlyMissing,
   }, prisma);
-  console.log(`Queued ${result.queued} preview job(s); skipped ${result.skipped}; limit ${result.limit}.`);
+  console.log(
+    `Queued ${result.queued} preview job(s); skipped ${result.skipped} `
+    + `(${result.skippedMissingFingerprint ?? 0} missing source fingerprint); limit ${result.limit}.`,
+  );
 }
 
 function parseArgs(argv) {
@@ -29,5 +33,6 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
+    await stopPreviewBoss();
     await prisma.$disconnect();
   });

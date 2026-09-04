@@ -8,24 +8,28 @@ the current contract is in `PROJECT.md`.
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
   local checkout.
-- For each VPS production release, run the migration preflight and Prisma
-  deployment as an explicit release step, then verify the deployed release tag,
-  `/api/health`, the public frontend and the Cloudflare Worker health endpoint.
-  The GitHub production-health workflow is a supplemental read-only check, not
-  a substitute for release evidence. Any move from the current single instance
-  requires deployment-wide signer/convergence evidence first.
+- Set Cloudflare SSL/TLS to Full (strict), verify Always Use HTTPS, and add an
+  external uptime monitor for `/api/live`; origin HTTPS and Nginx redirects are
+  already active.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
   dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER
   cookie/CSRF isolation before human rollout approval.
-- Confirm production domain/VPS settings, R2 CORS/lifecycle/token, PostgreSQL
-  retention/restore owner, Sentry destinations, uptime alerts,
-  incident ownership, traffic/SLOs, and supported device/browser matrix. The
-  restore rehearsal must rotate the external `ASSET_DATABASE_GENERATION` and
-  `AssetRuntimeIdentity.installationId`, reconcile copied active cleanup state
-  before service resumes, and prove old approval/barrier fingerprints fail closed.
+- Confirm R2 CORS/lifecycle/token, off-host PostgreSQL backup replication,
+  Sentry destinations, uptime alerts,
+  incident ownership, traffic/SLOs, and supported device/browser matrix.
 - Audit production preview metadata/storage read-only before proposing a
   separately approved repair.
+- Retain V2/V3 rollout evidence: the 2026-08-28 production canary applied the
+  pg-boss, composition and heartbeat migrations, verified queue setup, worker
+  heartbeat and V3 audit, and retired the V1/GitHub cron. Review bounded
+  backfill and 30-day queue/audit evidence before declaring P95 <2 minutes.
+- Run the separate Showroom-cover-preview rollout: apply the additive
+  `ShowroomPreviewJob` migration, keep `SHOWROOM_PREVIEW_ENABLED=false` through
+  local/staging smoke, inspect the dry-run candidate list, then start one
+  `showroom-previews` worker and submit a bounded backfill. Verify manual and
+  gallery precedence, stale-generation fencing, queue/DLQ counts and rendered
+  card quality before enabling any production exposure.
 - Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,
   issue least-privilege credentials, then prove presign freeze/drain,
   hold-preservation, late-PUT controls and quarantine restore. Cloudflare R2
@@ -34,40 +38,52 @@ the current contract is in `PROJECT.md`.
   Production cleanup remains blocked
   until the staging apply/rollback rehearsal, selective DB graph rollback, and
   external append-only approval/journal authority pass.
-- Complete the cleanup executor after the implemented DB journal, verified
-  local/R2 quarantine copy, and durable presign leases: fence every HTTP and
-  background content/reference writer, persist external approval/journal/result
-  records, implement idempotent apply/compensation, separately fenced recovery
-  for crashed active leases, and exact-key restore; prove crash recovery before
-  exposing any staging apply command. Manifest-derived candidate-set digest
-  binding, logical cleanup-unit limits, singleton activation, exact journal
-  replay, reserved private/reconcilable quarantine, environment-bound evidence,
-  and environment/DB/revision/deployment-epoch-attested pre-lease capability
-  drain are implemented but do not
-  authorize deletion by themselves.
+- Provision the adaptive MODEL derivative worker in staging with concurrency 1,
+  its enable flag initially false, least-privilege R2 credentials and queue
+  monitoring. Reproduce the ROOM1 baseline on a physical mid-range Android,
+  run fixture/visual/browser gates, then perform a separately approved staging
+  backfill. Production canary, rollback drill and ROOM1 rollout remain blocked
+  until those measurements and explicit production authorization exist.
 
 ## P1 — Product and editor completion
 
-- Run the Product 3D staging benchmark on the accepted integrated-GPU desktop and
-  a physical mid-range Android 2023+ device using file-cabinets, Orion, broken HDR
-  and rapid model/environment switching fixtures. Tune global tiers/budgets when
-  needed; do not introduce per-model exceptions.
-- Complete manual Showroom editor QA at 1280×720 and 1440×900: load/edit/media,
-  save/publish, keyboard flow, scale boundary, telemetry and thumbnail fallback.
-  Run final screenshot, axe, Lighthouse, console and network review.
+- Run the Product 3D local release-candidate benchmark on the accepted
+  integrated-GPU desktop and a physical mid-range Android 2023+ device using
+  file-cabinets, Orion, broken HDR and rapid model/environment switching
+  fixtures. Tune global tiers/budgets when needed; do not introduce per-model
+  exceptions.
+- Collect the remaining external Showroom editor evidence on accepted physical
+  hardware: headed 1280×720/1440×900 load/edit/media, save/publish, keyboard,
+  scale-boundary, telemetry and thumbnail-fallback checks, plus the five-user
+  desirability study. Local production-build flows, axe, Lighthouse,
+  console/network review, and deterministic editor visual baselines are
+  complete; do not treat those local results as a substitute for user/device
+  evidence.
 - Benchmark Showroom scene budgets on accepted devices with representative
   light/medium/heavy scenes, including 0/4/8/12 ceiling lights and 0/1/2 shadow
   spotlights at high/balanced/constrained quality. Keep the 12-light and
   two-shadow limits until physical-device evidence supports changing them.
-- Run real GLB floor-clamp, local-import reload/recovery, promotion fault
-  injection, and 200/500-placement performance matrices.
+- Run real GLB floor-clamp, local-import reload/recovery and promotion fault
+  injection on accepted devices. The local 50/200/500-placement harness is in
+  place; collect its headed integrated-GPU/device evidence before setting or
+  changing performance budgets.
+- Collect public Viewer cold/warm 50/200/500 streaming evidence on Chrome and
+  Edge using the accepted 8 GB integrated-GPU desktop, then release the two
+  reversible flags in order: complete derivative/content-cap coverage first,
+  Viewer streaming second. Require initial-region readiness, active-frame p95
+  at most 33 ms, no interaction long task over 100 ms and zero false WebGL
+  fallbacks before enabling either production artifact. These Vite flags are
+  global, not a percentage canary; retain the preceding immutable artifact for
+  rollback. Cache eviction remains out of scope until a cross-Viewer/Product-
+  Modal lease contract exists.
 - Finish Guided Tour migration: audit approved environments, resolve class C
   records, instrument dual-read usage, canary selected products, switch new
   products to hotspot navigation, prove an observation window with zero legacy
   usage, then separately approve removal of viewer/backend `TourStep` paths and
   its table. Keep published snapshots untouched until normal publish.
-- Add deterministic visual regression for critical public/Admin/WebGL states and
-  real-browser performance traces.
+- Extend deterministic visual regression beyond the completed Showroom editor
+  coverage to the remaining critical public/Admin/WebGL states, and collect
+  headed real-browser performance traces on accepted hardware.
 
 ## P2 — Architecture and scale
 
@@ -75,13 +91,14 @@ the current contract is in `PROJECT.md`.
   writers, backfill parity, and a delete-guard rollout that retains authoritative
   scanning until parity is proven. The current production projection is missing
   209 live references and cannot authorize deletion.
-- Continue decomposing the 4,000+ line Showroom editor by capability: inspector,
-  save/API orchestration, camera/keyboard controller, and layout shell.
-- Migrate Showroom camera ownership and scene preparation to the reusable Product
-  motion/coordinator modules after Product staging evidence is accepted; do not
-  extend the older multi-writer/warm-up pattern meanwhile.
-- Add an initial-route total bundle budget, optional viewer prefetch based on
-  measured benefit, and GPU/material lifecycle browser measurements.
+- Finish converging Showroom camera ownership to the reusable Product motion
+  primitives after Product accepted-device evidence is collected. Showroom resource
+  preparation already uses the generation/attempt-scoped lifecycle with model
+  retry and HDR degradation; do not extend the remaining dedicated camera/
+  warm-up interaction pattern meanwhile.
+- Add an initial-route total bundle budget and use the new Viewer telemetry to
+  decide whether further prefetch or a cache-lease/eviction design has measured
+  benefit; do not add unconditional GPU eviction without that ownership model.
 - Remove dead/shared base CSS only after page-by-page visual regression exists.
 - Add operational dashboards for API health, failed upload/preview/publish, audit
   failures, and stale content.
@@ -102,7 +119,7 @@ the current contract is in `PROJECT.md`.
   versioned HMAC Google-sub tombstone for 90 days, and has explicit tombstone
   and OAuth-transaction cleanup commands; it never relies on a foreign-key cascade. The
   production migration and separate server-only local/production web-client
-  configurations are in place. The local web client has completed a real
+  configurations are deployed behind the default-false Customer flags. The local web client has completed a real
   Customer callback against the migrated local database; Production remains
   deliberately disabled until a controlled callback window is approved. Do
   not store Google access/refresh tokens
@@ -111,18 +128,16 @@ the current contract is in `PROJECT.md`.
   Product), plain-text Showroom comments, reason-coded reporting, Customer
   activity management and SYSTEM_ADMIN moderation/audit. The Customer activity,
   public Product/Showroom contribution and report surfaces, and the System
-  Admin moderation workspace are in the checkout behind the default-false
+  Admin moderation workspace are deployed behind the default-false
   capability. Preserve public
   privacy boundaries, pagination, ownership checks, email-verification gates,
   rate limits and account export/closure semantics. Accept writes and publish
   reads only for `PUBLISHED` targets; `UNLISTED`, drafts and archives must not
   leak community content.
 - Distinct local and production Google OAuth web credentials and exact redirect
-  URIs are configured. Resend transport from the verified production sender
-  has passed a controlled delivery check; prove the application verification-
-  email flow, Customer/STAFF cookie isolation, OAuth replay protection and
-  moderation/report handling in an approved controlled rollout before enabling
-  either Customer flag.
+  URIs are configured. Prove real verification-email delivery, Customer/STAFF
+  cookie isolation, OAuth replay protection and moderation/report handling in
+  an approved controlled rollout before enabling either Customer flag.
   Repository configuration alone is not rollout evidence. Account closure
   deletes public bodies/ratings immediately, keeps reports/moderation/audit for
   365 days under legal hold, and keeps only a server-HMAC Google-sub tombstone

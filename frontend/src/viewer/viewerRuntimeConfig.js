@@ -1,11 +1,16 @@
 import { normalizeViewMode } from "./viewerConfig.js";
+import { normalizeProductLightingConfig } from "../canvas/productLighting.js";
 
 export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
   const source = sourceConfig && typeof sourceConfig === "object" ? sourceConfig : {};
   const modelUrl = source.modelUrl ?? options.modelUrl ?? null;
+  const viewMode = normalizeViewMode(source.viewMode);
+  const lightingConfig = resolveViewerLightingConfig(viewMode, source.lightingConfig);
+  const sourceWithoutRoomSkin = cloneJson(source);
+  delete sourceWithoutRoomSkin.roomSkinId;
 
   return {
-    ...cloneJson(source),
+    ...sourceWithoutRoomSkin,
     id: source.id ?? options.id ?? "preview",
     name: source.name ?? options.name ?? "Product Preview",
     description: source.description ?? "",
@@ -14,10 +19,11 @@ export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
     modelAsset: cloneJson(source.modelAsset ?? null),
     modelAssetId: source.modelAssetId ?? null,
     thumbnailAssetId: source.thumbnailAssetId ?? null,
-    viewMode: normalizeViewMode(source.viewMode),
+    viewMode,
     environmentConfig: cloneConfigObject(source.environmentConfig),
     floorConfig: cloneConfigObject(source.floorConfig),
-    lightingConfig: cloneConfigObject(source.lightingConfig),
+    lightingConfig,
+    experienceConfig: cloneConfigObject(source.experienceConfig),
     cameraConfig: cloneConfigObject(source.cameraConfig),
     introConfig: cloneConfigObject(source.introConfig),
     productInfo: cloneConfigObject(source.productInfo) ?? {},
@@ -33,10 +39,13 @@ export function buildViewerRuntimeConfig(sourceConfig, options = {}) {
 }
 
 export function createViewerInitialState(config) {
+  const viewMode = normalizeViewMode(config?.viewMode);
+  const lightingConfig = resolveViewerLightingConfig(viewMode, config?.lightingConfig);
   return {
-    viewMode: normalizeViewMode(config?.viewMode),
+    viewMode,
     floorConfig: cloneConfigObject(config?.floorConfig),
-    lightingConfig: cloneConfigObject(config?.lightingConfig),
+    lightingConfig,
+    experienceConfig: cloneConfigObject(config?.experienceConfig),
     environmentConfig: cloneConfigObject(config?.environmentConfig),
     cameraConfig: cloneConfigObject(config?.cameraConfig),
     introConfig: cloneConfigObject(config?.introConfig),
@@ -45,6 +54,16 @@ export function createViewerInitialState(config) {
     hotspotsVisible: true,
     hiddenLayers: [],
   };
+}
+
+function resolveViewerLightingConfig(viewMode, lightingConfig) {
+  const lighting = normalizeProductLightingConfig(lightingConfig);
+  // Legacy snapshots could pair Showcase with Daylight before the editor and
+  // server enforced the Orbit-only invariant. Visitors get a coherent Studio
+  // presentation rather than a daylight rig without its physical room.
+  return viewMode === "showcase" && lighting.presentation === "daylight"
+    ? normalizeProductLightingConfig({ presentation: "studio" })
+    : lighting;
 }
 
 function cloneArray(value) {

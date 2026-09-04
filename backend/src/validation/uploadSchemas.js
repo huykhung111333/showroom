@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { safeStorageKeySchema } from "./productSchemas.js";
-import { assetPurposeTag } from "./assetSchemas.js";
+import { assetPurposeTag, validateAssetPurposeTagsForKind } from "./assetSchemas.js";
 
 const assetKind = z.enum(["MODEL", "HDR", "IMAGE", "OTHER"]);
 
@@ -10,7 +10,7 @@ const allowedPrefixSchema = safeStorageKeySchema.refine(
   { message: "Key must start with an allowed prefix: public/, images/, products/, hdr/, environments/, or models/" },
 );
 
-export const uploadCreateSchema = z
+const uploadCreateShape = z
   .object({
     assetId: z.string().trim().min(1).optional(),
     key: allowedPrefixSchema,
@@ -21,10 +21,14 @@ export const uploadCreateSchema = z
     name: z.string().trim().max(255).optional(),
     description: z.string().trim().max(500).optional(),
     tags: z.array(assetPurposeTag).max(assetPurposeTag.options.length).optional(),
-  })
-  .strict();
+  });
 
-export const assetUploadSessionCreateSchema = uploadCreateSchema
+export const uploadCreateSchema = uploadCreateShape
+  .strict()
+  .superRefine((value, ctx) => validateAssetPurposeTagsForKind(value.kind, value.tags, ctx));
+
+export const assetUploadSessionCreateSchema = uploadCreateShape
   .omit({ assetId: true })
   .extend({ idempotencyKey: z.string().uuid() })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => validateAssetPurposeTagsForKind(value.kind, value.tags, ctx));

@@ -48,7 +48,7 @@ async function createImageAsset(key) {
 }
 
 test("reference matrix is versioned and collector output is stable by asset/type/id", async () => {
-  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 2);
+  assert.equal(ASSET_REFERENCE_SHAPE_MATRIX_VERSION, 4);
   assert.deepEqual(ASSET_REFERENCE_SHAPES, [
     "relational-asset-ids",
     "showroom-snapshot-placements",
@@ -58,6 +58,8 @@ test("reference matrix is versioned and collector output is stable by asset/type
     "product-preset-thumbnail",
     "product-hotspot-media-key",
     "preview-source-output-jobs",
+    "showroom-preview-output-jobs",
+    "derivative-source-selected-artifact-jobs",
     "legacy-product-modelUrl",
     "legacy-environment-hdrUrl",
     "showroom-environment-hdr-key-url",
@@ -356,6 +358,46 @@ test("asset used as a pending preview source cannot be deleted", async () => {
   }
 });
 
+test("a completed showroom capture output cannot be deleted and is disclosed in referencedBy", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const outputAsset = await createImageAsset(`public/previews/showrooms/v1/capture-${suffix}.webp`);
+  const showroom = await prisma.showroom.create({
+    data: { name: `Capture Output Showroom ${suffix}`, status: "PUBLISHED", publishedAt: new Date() },
+  });
+  const fingerprint = "c".repeat(64);
+
+  try {
+    const job = await prisma.showroomPreviewJob.create({
+      data: {
+        showroomId: showroom.id,
+        sourceFingerprint: fingerprint,
+        status: "READY",
+        outputImageAssetId: outputAsset.id,
+        completedAt: new Date(),
+      },
+    });
+
+    const detailResult = await request(`/admin/assets/${outputAsset.id}`);
+    assert.equal(detailResult.response.status, 200);
+    const reference = detailResult.body.referencedBy.find((entry) => entry.type === "SHOWROOM_PREVIEW_OUTPUT");
+    assert.ok(reference, "completed showroom capture must be listed as a reference");
+    assert.equal(reference.id, job.id);
+    assert.equal(reference.name, showroom.id);
+
+    const deleteResult = await request(`/admin/assets/${outputAsset.id}`, { method: "DELETE" });
+    assert.equal(deleteResult.response.status, 409, "completed showroom capture output must not be deletable");
+    await assert.rejects(
+      prisma.asset.delete({ where: { id: outputAsset.id } }),
+      { code: "P2003" },
+      "database constraint must protect the output even if the API guard is bypassed",
+    );
+  } finally {
+    await prisma.showroomPreviewJob.deleteMany({ where: { showroomId: showroom.id } });
+    await prisma.showroom.deleteMany({ where: { id: showroom.id } });
+    await prisma.asset.deleteMany({ where: { id: outputAsset.id } });
+  }
+});
+
 test("legacy product, environment, and showroom HDR keys remain deletion references", async () => {
   const suffix = randomUUID().slice(0, 8);
   const modelAsset = await prisma.asset.create({
@@ -490,4 +532,43 @@ test("a truly unreferenced image asset remains protected until approved cleanup 
   const remaining = await prisma.asset.findUnique({ where: { id: asset.id } });
   assert.ok(remaining);
   await prisma.asset.delete({ where: { id: asset.id } });
+});
+
+test("derivative source, selected output, and attempt artifact are deletion references", async () => {
+  const suffix = randomUUID().replaceAll("-", "");
+  const fingerprint = "a".repeat(64);
+  const source = await prisma.asset.create({ data: {
+    key: `models/derivative-source-${suffix}.glb`, kind: "MODEL", status: "READY", contentSha256: fingerprint,
+  } });
+  const job = await prisma.assetDerivativeJob.create({ data: {
+    sourceAssetId: source.id, tier: "BALANCED", recipeVersion: 1, sourceFingerprint: fingerprint,
+  } });
+  const artifact = await prisma.asset.create({ data: {
+    key: `models/derived/${source.id}/balanced-r1-test-${suffix}.glb`, kind: "MODEL", status: "READY",
+    contentSha256: "b".repeat(64), derivativeJobId: job.id,
+  } });
+  await prisma.assetDerivativeJob.update({
+    where: { id: job.id },
+    data: { status: "READY", selectedOutputModelAssetId: artifact.id, completedAt: new Date() },
+  });
+
+  try {
+    const picker = await request(`/admin/assets?search=${suffix}`);
+    assert.equal(picker.response.status, 200);
+    assert.equal(picker.body.data.some((entry) => entry.id === artifact.id), false);
+    const sourceGet = await request(`/admin/assets/${source.id}`);
+    assert.ok(sourceGet.body.referencedBy.some((entry) => entry.type === "DERIVATIVE_SOURCE"));
+    const sourceDelete = await request(`/admin/assets/${source.id}`, { method: "DELETE" });
+    assert.equal(sourceDelete.response.status, 409);
+    const artifactGet = await request(`/admin/assets/${artifact.id}`);
+    assert.ok(artifactGet.body.referencedBy.some((entry) => entry.type === "DERIVATIVE_SELECTED_OUTPUT"));
+    assert.ok(artifactGet.body.referencedBy.some((entry) => entry.type === "DERIVATIVE_ARTIFACT"));
+    const artifactDelete = await request(`/admin/assets/${artifact.id}`, { method: "DELETE" });
+    assert.equal(artifactDelete.response.status, 409);
+  } finally {
+    await prisma.assetDerivativeJob.update({ where: { id: job.id }, data: { selectedOutputModelAssetId: null } });
+    await prisma.asset.delete({ where: { id: artifact.id } });
+    await prisma.assetDerivativeJob.delete({ where: { id: job.id } });
+    await prisma.asset.delete({ where: { id: source.id } });
+  }
 });

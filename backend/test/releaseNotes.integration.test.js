@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
-process.env.PUBLIC_STORAGE_BASE_URL ??= "http://cdn.example/storage";
+process.env.STORAGE_PROVIDER = "local";
+process.env.PUBLIC_STORAGE_BASE_URL = "http://cdn.example/storage";
 
 const [{ default: prisma }, { shutdownServer, startServer }, { assertAssetCanBeDeleted }] = await Promise.all([
   import("../src/lib/prisma.js"),
@@ -12,8 +13,6 @@ const [{ default: prisma }, { shutdownServer, startServer }, { assertAssetCanBeD
 
 let server;
 let apiBaseUrl;
-const createdReleaseNoteIds = [];
-const createdAssetIds = [];
 
 before(async () => {
   server = startServer(0);
@@ -22,12 +21,6 @@ before(async () => {
 });
 
 after(async () => {
-  if (createdReleaseNoteIds.length > 0) {
-    await prisma.releaseNote.deleteMany({ where: { id: { in: createdReleaseNoteIds } } });
-  }
-  if (createdAssetIds.length > 0) {
-    await prisma.asset.deleteMany({ where: { id: { in: createdAssetIds } } });
-  }
   await shutdownServer(server);
 });
 
@@ -64,7 +57,6 @@ test("publishes immutable release notes and exposes only published notes publicl
   });
 
   assert.equal(draft.response.status, 201);
-  createdReleaseNoteIds.push(draft.body.id);
   assert.equal(draft.body.status, "DRAFT");
 
   const beforePublish = await request("/release-notes");
@@ -114,7 +106,6 @@ test("resolves note images at response time and keeps them protected as Asset re
   const image = await prisma.asset.create({
     data: { key: "images/release-note-test.png", kind: "IMAGE", status: "READY" },
   });
-  createdAssetIds.push(image.id);
   const draft = await request("/admin/release-notes", {
     method: "POST",
     headers: adminHeaders(),
@@ -130,7 +121,6 @@ test("resolves note images at response time and keeps them protected as Asset re
     }),
   });
   assert.equal(draft.response.status, 201);
-  createdReleaseNoteIds.push(draft.body.id);
 
   const published = await request(`/admin/release-notes/${draft.body.id}/publish`, {
     method: "POST",

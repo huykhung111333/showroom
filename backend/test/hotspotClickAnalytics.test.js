@@ -52,6 +52,9 @@ async function publishedProductWithHotspot() {
         name: "Clickable",
         slug: `clickable-${productId}`,
         modelAssetId: asset.id,
+        introConfig: { enabled: true, autoPlay: true },
+        viewMode: "orbit",
+        lightingConfig: { presentation: "daylight" },
         hotspots: [
           { localId: "hs-click", title: "Click me", marker: { position: [0, 1, 0] } },
           { localId: "hs-other", title: "Also click me", marker: { position: [1, 1, 0] } },

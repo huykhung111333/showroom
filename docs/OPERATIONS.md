@@ -13,12 +13,21 @@ npm install
 npm run prisma:generate
 npm run prisma:migrate:deploy
 npm run seed
-npm run dev
 
 cd ../frontend
 npm install
-npm run dev
 
+cd ..
+npm run dev
+```
+
+`npm run dev` starts the frontend and API together; press `Ctrl+C` once to
+stop both processes. It uses `backend/.env` as the source of local R2
+credentials, ignoring stale `R2_*` variables inherited from the terminal.
+
+Run the asset Worker separately only when it is needed:
+
+```powershell
 cd ../workers/asset-proxy
 npm install
 npm test
@@ -45,10 +54,13 @@ Important groups:
   `CORS_ORIGIN`.
 - Initial STAFF seed: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`.
 - Session: `SESSION_COOKIE_*`, `CSRF_COOKIE_NAME`. The current same-origin VPS
-  deployment uses Secure, `SameSite=Lax` cookies. A future cross-site frontend/
-  API deployment requires `SESSION_COOKIE_SAMESITE=none` and Secure cookies.
+  deployment uses `SESSION_COOKIE_SAMESITE=lax` with Secure cookies. Any future
+  cross-site frontend/API deployment requires `none` and Secure cookies.
 - Storage: `STORAGE_PROVIDER`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`,
-  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BASE_URL`.
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, optional `R2_SESSION_TOKEN`,
+  `R2_PUBLIC_BASE_URL`. `R2_PUBLIC_READ_ONLY=true` is development-only and
+  permits validated reads through the public Worker; it cannot upload or render
+  previews.
 - Asset limits and preview: `ASSET_MAX_*`, `PREVIEW_TOKEN_TTL_DAYS`,
   `PREVIEW_WORKER_*`, `PREVIEW_RENDER_TIMEOUT_MS`, `PREVIEW_STORAGE_ORIGIN`.
 - Account rollout: `CUSTOMER_REGISTRATION_ENABLED`,
@@ -57,9 +69,8 @@ Important groups:
   `ACCOUNT_HISTORY_ENABLED`; all default false. Community uses bounded
   `COMMUNITY_CREATE_PER_HOUR_USER`, `COMMUNITY_CREATE_PER_HOUR_IP`,
   `COMMUNITY_UPDATE_PER_HOUR_USER`, `COMMUNITY_REPORT_PER_HOUR_USER`, and
-  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until the
-  application-level verification-email flow and the Customer/Admin operational
-  UI are proven.
+  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until real email
+  verification delivery and the Customer/Admin operational UI are proven.
 - Google Customer sign-in: when `CUSTOMER_GOOGLE_AUTH_ENABLED=true`, set the
   server-only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, exact
   `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_OAUTH_COOKIE_SECRET` and a distinct
@@ -87,29 +98,104 @@ Important groups:
 - `GET /api/health`: operator detail including dependencies; do not use it as a
   liveness restart trigger.
 
-Production is the same-origin VPS deployment at `https://vuherastudio.cloud`.
-The API, frontend and PostgreSQL are deployed with the production Compose
-release under `/opt/vuhera`; public R2 reads remain served through the
-Cloudflare Worker. The GitHub Production Health Check probes this origin's
-`/api/health` and `/`, plus the Worker's `/healthz`. Verify the deployed release
-tag, health response and feature flags after every production deployment.
+### VPS production
 
-### Release notes
+The production release root is `/opt/vuhera`. Immutable source snapshots live
+under `releases/<release-tag>`, the active release is the `current` symlink,
+secrets live only in `shared/.env.production` with mode `600`, and logical
+PostgreSQL backups live under `backups/postgres`.
 
-The additive migration `20260829090000_add_release_notes` creates release-note
-and image-reference tables. Run Prisma migration preflight and deployment as a
-separate, verified VPS release step before serving code that requires them. Roll
-back application code independently if needed; do not drop release-note tables
-or rewrite published-note history. Public notes are served through
-`GET /api/release-notes` with `Cache-Control: no-store` so a newly published
-note is discoverable on the next home-page visit.
+```bash
+# Deploy the already-uploaded immutable release.
+cd /opt/vuhera/releases/<release-tag>
+RELEASE_TAG=<release-tag> ./deploy/production/deploy.sh
 
-After deployment, verify the headers served by the VPS frontend include CSP
-`frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+# Roll back application images; this never removes or down-migrates data.
+/opt/vuhera/current/deploy/production/rollback.sh <prior-release-tag>
+
+# Status and sanitized operational logs.
+cd /opt/vuhera/current
+RELEASE_TAG=$(cat .release-tag) docker compose --env-file /opt/vuhera/shared/.env.production -f compose.production.yaml ps
+RELEASE_TAG=$(cat .release-tag) docker compose --env-file /opt/vuhera/shared/.env.production -f compose.production.yaml logs --tail=200 api frontend preview-worker
+sudo journalctl -u nginx --since today
+sudo tail -n 200 /var/log/nginx/error.log
+df -h
+free -h
+systemctl list-timers 'vuhera-*' 'certbot*'
+```
+
+`deploy.sh` builds versioned images, starts PostgreSQL, creates a checksummed
+logical backup, applies Prisma migrations, idempotently seeds the SYSTEM_ADMIN,
+starts the application services, verifies API/frontend health and rejects a
+restarting preview worker before atomically switching `current`. Database
+rollback is deliberately not automatic.
+
+Release `release-notes-vps-20260829T144800Z-a61f205` deployed the manually
+authored Release Notes feature on 2026-08-29. It applied additive migration
+`20260829090000_add_release_notes`; public `/api/live`, `/api/ready`,
+`/api/health`, and `/api/release-notes` returned `200` afterward. The homepage
+also loaded without browser console errors and requested the release-notes feed.
+
+`vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
+locally. `verify-backup-restore.sh` verifies the latest checksum and restores it
+into an isolated temporary database before dropping only that temporary
+database. `vuhera-docker-maintenance.timer` prunes unused images/build cache
+older than 14 days weekly and never prunes volumes. Local backup is not disaster
+recovery; R2/off-host replication remains required.
+
+### VPS outbound-network recovery
+
+An `Online` status, working SSH, or a healthy local `/api/ready` does not prove
+that the VPS can reach the Internet. Before treating a failed image build as an
+application failure, check the exact outbound path from the host:
+
+```bash
+getent ahostsv4 registry-1.docker.io
+curl --fail --silent --show-error https://registry-1.docker.io/v2/ >/dev/null
+dig +time=2 +tries=1 @8.8.8.8 registry-1.docker.io A
+ip route
+ping -c 2 <default-gateway>
+tracepath -m 4 -n 1.1.1.1
+```
+
+The provider's embedded VPS panel is reached through service detail →
+`Networking`. It may expose only firewall plans, IPs, reverse DNS, and load
+balancing; it does not necessarily control guest DNS or upstream egress. If the
+gateway is reachable but public IP/DNS probes fail while the host firewall has
+an `OUTPUT ACCEPT` policy, stop the deployment and ask the VPS provider to
+restore upstream outbound connectivity. Do not try to work around that fault by
+pinning Docker Hub IPs or weakening host firewalls.
+
+Only change `/etc/netplan/99-virt-eth0.yaml` when the provider has supplied a
+working resolver or confirmed a guest-side DNS fault. Keep an independent SSH
+or provider-console session open, back up the exact file, use `netplan try`,
+then re-run the probes above before starting a new release. A successful
+registry probe is required because the Compose release build resolves both the
+Node and Nginx base images. Never put a VPS password in tickets, terminal logs,
+or repository files; rotate any password exposed outside its intended secret
+store.
+
+Nginx configuration is in `deploy/nginx/`. Always run `nginx -t` before reload.
+The apex is canonical, `www` redirects permanently, `/api/` is never cached,
+and the frontend receives HSTS/CSP and the other tracked security headers.
+`cloudflare-realip.conf` trusts `CF-Connecting-IP` only from Cloudflare's
+published IPv4/IPv6 prefixes so Nginx logs, audit attribution and API rate
+limits use the visitor address. Reconcile that tracked list with
+`https://www.cloudflare.com/ips/` during routine network maintenance.
+Certbot uses `/var/www/certbot` and its system timer; verify renewal with
+`sudo certbot renew --dry-run` after certificate or proxy changes.
+
+`render.yaml` configures Render's single HTTP health check as `/api/ready`,
+because Render uses it to decide when to route traffic. Configure any separate
+uptime/liveness monitor to call `/api/live`; verify that provider setting during
+the approved deployment review.
+
+Vercel must apply the tracked `frontend/vercel.json` header rule to every
+frontend route. Verify CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 strict-origin-when-cross-origin`, and the deny-by-default sensitive capability
-`Permissions-Policy`. Do not weaken these headers to accommodate a provider
-toolbar or preview script.
+`Permissions-Policy` after deployment. HSTS remains provider-managed; the
+application config must not override or weaken it.
 
 disposable database, checks tracked-file/secret safety, two dependency
 vulnerability gates, schema/migrations, backend and Worker tests, frontend
@@ -127,11 +213,42 @@ https://vite.dev/guide/backend-integration.html#using-vite-manifest.
 
 ## Dependency vulnerability gate (SEC-003, SEC-004)
 
-`npm run security:audit` (`scripts/verify-dependency-audits.js`) is the single
-canonical dependency gate used by `release:verify`. It evaluates
-`scripts/dependency-audit-policy.json`, the machine-readable reachability
-inventory for backend, frontend, and asset Worker npm advisories. It re-runs
-both tracked source commands
+Two audit commands run as part of `release:verify`; both read the same
+canonical exception inventory: `scripts/dependency-audit-policy.json`.
+
+`scripts/audit-gate.js` runs `npm audit --omit=dev` for `backend`,
+`frontend`, and `workers/asset-proxy`. Any high/critical finding in the
+production dependency graph fails the gate unless it matches an approved,
+unexpired temporary exception in `scripts/dependency-audit-policy.json`.
+Dev/build-only findings — present with a plain `npm audit` but not with `--omit=dev` — are
+reported for visibility only and never gate.
+
+Each exception entry must record `package`, `workspace`, `advisory`,
+`reachability` (why the vulnerable code path is not exposed in production),
+`mitigation`, `owner`, `expiry` (ISO date; expired entries fail the gate
+again), and `approved: true`. As of 2026-07-25 seven approved exceptions
+cover: the `sharp`/`ndarray-pixels`/`@gltf-transform/functions` chain
+(vulnerable nested `sharp@0.34.5`, only reachable from the manually-invoked
+`backend/scripts/optimizeAssets.js`, never loaded by the running server) and
+the `prisma`/`@prisma/dev`/`find-my-way` chain (reachable only via
+`@prisma/client`'s `prisma` peerDependency edge, never imported by server
+code); and frontend's `react-router` RSC-mode CSRF advisory (this app never
+enables RSC). All seven expire 2026-10-23 — re-review before then. Fixing any
+of them for real needs a semver-major dependency bump (`@gltf-transform/functions@3.4.2`
+with a representative GLB/texture corpus pass, or `react-router@8` with a
+routing/E2E regression pass) and is tracked separately, not done as part of
+wiring this gate.
+
+As of 2026-08-22, temporary backend entries for `@prisma/config` and
+`deepmerge-ts` expire 2026-09-21. They are restricted to Prisma CLI reads of
+this repository's trusted local configuration and are not loaded by the server
+runtime. Re-review them on every Prisma upgrade and remove them as soon as
+upstream resolves the chain.
+
+`npm run security:audit` (`scripts/verify-dependency-audits.js`) is a second,
+independently-maintained gate against `scripts/dependency-audit-policy.json`
+— the machine-readable reachability inventory for backend, frontend, and
+asset Worker npm advisories. It re-runs both tracked source commands
 (`npm audit --omit=dev --json` and `npm audit --json`) in every workspace.
 Runtime high/critical findings must carry a temporary exception with owner,
 mitigation, and unexpired date; unclassified, stale, or still-pending
@@ -155,6 +272,15 @@ https://docs.npmjs.com/files/package.json/#overrides. Do not remove that
 override until `ndarray-pixels` declares a non-vulnerable compatible range.
 After any GLTF/image dependency change, run the dependency-tree assertion and
 the embedded PNG/JPEG GLB corpus in `backend/test/gltfDependencySecurity.test.js`.
+
+### Canonical exception inventory
+
+`scripts/dependency-audit-policy.json` is the only approved exception inventory.
+Both `scripts/audit-gate.js` and `npm run security:audit` fail closed against it.
+The legacy root `security-exceptions.json` is intentionally removed; do not add
+a second exception file. As of 2026-08-22, the temporary production entries
+cover only the Prisma CLI configuration chain and retain their documented
+owners, mitigations, and expiry dates in the canonical policy.
 
 ## Backup/restore drill (O2) — completed 2026-07-26
 
@@ -189,14 +315,12 @@ PostgreSQL client tools on the host.
 
 1. Review the diff and run `npm run release:verify` on an isolated local DB.
 2. Back up the target database and prove restore into a disposable database.
-3. Render runs `npm run asset-cleanup:migration-preflight && npm run
-   prisma:migrate:deploy` as the API service's `preDeployCommand` before
-   starting the new release. A failed preflight or migration must
-   fail the deployment and leave the previous release serving traffic.
-   `npm start` is schema-read-only; keep migrations additive and backward
-   compatible rather than adding migration work back to process startup.
-4. Deploy backend, preview worker, asset Worker, then frontend with verified
-   environment values and CORS/cookie settings.
+3. The VPS `deploy/production/deploy.sh` runs `npm run prisma:migrate:deploy`
+   after the checksummed backup and before replacing API/frontend/worker
+   containers. A failed migration fails the release; `npm start` is
+   schema-read-only, so keep migrations additive and backward compatible.
+4. Deploy the versioned Compose release with verified environment values and
+   CORS/cookie settings; deploy the asset Worker separately when it changes.
 5. Probe `/api/live`, `/api/ready`, and `/api/health` separately.
 6. Run read-only smoke. Run write smoke only on staging with explicit approval
    and cleanup enabled.
@@ -211,56 +335,33 @@ instance serving; `startCommand` (`node src/server.js`) intentionally does
 not also run migrations, so this pre-deploy step is production's only
 migration path. `backend/package.json`'s `start` script runs only
 `node src/server.js`; neither Render nor a manual `npm start` applies a
-migration. Every deployment must run the preflight and migration as a separate
-pre-deploy step and verify both before the new process receives traffic.
+migration. Every deployment must run `npm run prisma:migrate:deploy` as a
+separate pre-deploy step and verify it before the new process receives traffic.
 
-Repository hosting references currently name Vercel for frontend, Render for API
-and preview worker, PostgreSQL, and Cloudflare Worker/R2. Do not infer that those
-provider settings match the repository.
+Production provider facts verified on 2026-08-12:
 
-Provider facts were re-verified on 2026-08-09 (Render API read-back, plus
-production readiness request):
-
-- Vercel project `showroom` is a Vite project rooted at `frontend`, tracks
-  production branch `main`, and has the verified production domain
-  `showroom-rho-inky.vercel.app`. A live `HEAD /` returned `200` with the
-  tracked CSP, `X-Frame-Options: DENY`, HSTS, Referrer-Policy and
-  Permissions-Policy headers.
-- Render service `showroom-api` tracks `main`, root `backend`, auto-deploys and
-  is live on the `free` plan in Singapore. Its read-back settings bind
-  `/api/ready` and retain `npm run asset-cleanup:migration-preflight && npm run
-  prisma:migrate:deploy`; a live readiness request returned `200`. Render
-  documents pre-deploy execution as a paid-service feature, so this retained
-  setting is **not an active migration gate while the service remains free**.
-  The service remains single-instance/free, so it also lacks the required
-  production availability and recovery guarantees.
-- Render service `showroom-api-staging` also has `/api/ready` and its readiness
-  request returned `200` on 2026-08-09, but remains on the `free` plan and its
-  current live deployment is the older `a57aa05` revision. Render did not retain
-  a pre-deploy command for this free service. Do not use it as staging evidence
-  until it is deployed from the candidate under an independently executed
-  migration gate.
-- Render PostgreSQL `showroom-postgres` is PostgreSQL 17 in Singapore on the
-  `free` plan. Render's current backup contract provides no PITR or logical
-  backup export for free instances. The successful manual `pg_dump` restore
-  drill below proves recoverability at that point in time, but it is not a
-  recurring backup. Until the database is upgraded or an external scheduled
-  backup is approved, provider retention is effectively zero.
-- The production incident owner and the destination for availability/queue
-  alerts are still unset. Do not infer either from repository or provider
-  account ownership.
-- R2 bucket `showroom-production-assets` allows `GET`, `PUT` and `HEAD` from
-  the production Vercel origin plus the documented local origins. Its only
-  lifecycle rule aborts incomplete multipart uploads after seven days. The
-  public Worker returned the expected cross-origin/range/cache headers for the
-  production room GLB.
+- `vuherastudio.cloud` and `www.vuherastudio.cloud` are Cloudflare-proxied and
+  reach the Ubuntu VPS. The apex is canonical and `www` redirects to it.
+- The VPS runs PostgreSQL 17, API, frontend and preview worker through
+  `compose.production.yaml`; only host Nginx is public. The first VPS database
+  was intentionally initialized without importing legacy Render data after
+  explicit owner approval.
+- A Let's Encrypt certificate covers both hostnames and Certbot has a renewal
+  timer. Cloudflare Full (strict) and Always Use HTTPS still require dashboard
+  verification because provider dashboard state is not inferred from origin
+  behavior.
+- R2 bucket and public Worker credentials were transferred through the secure
+  VPS environment file; no asset bytes are stored in application images.
+- The production incident owner, uptime-alert destination, Sentry destination,
+  and off-host backup destination remain unset.
 
 ## Frontend security headers (SEC-001, SEC-002)
 
-`frontend/vercel.json` sets a `Content-Security-Policy` (including
+Host Nginx now sets the production `Content-Security-Policy` (including
 `frame-ancestors 'none'`), `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`
-on every route, including `/admin`. Verified locally (2026-07-25): built
+on every route, including `/admin`. The legacy `frontend/vercel.json` retains
+equivalent rules for the former hosting path. Verified locally (2026-07-25): built
 `dist/` served with these exact headers via a local static server, driven
 with a real browser (chrome-devtools) across `/`, `/products`,
 `/products/:id`, `/showrooms`, `/showrooms/:id`, and `/admin` — zero CSP
@@ -269,9 +370,7 @@ and the admin `noindex` meta tag (moved from an inline `<script>` in
 `index.html` into `src/main.jsx` so `script-src` needs no `'unsafe-inline'`)
 still injects correctly.
 
-Because Vercel's static `headers` config cannot read environment variables,
-`connect-src`/`img-src`/`media-src` hardcode the current production API
-(`https://showroom-api-gzdy.onrender.com`) and asset Worker
+The Nginx and legacy Vercel policies hardcode the asset Worker
 (`https://showroom-production-assets.huykhug98.workers.dev`) origins.
 `connect-src` additionally hardcodes the exact private R2 bucket origin used by
 Admin presigned PUT uploads; it is not added to `script-src`, `img-src`, or
@@ -529,21 +628,61 @@ that section) — genuine live evidence the capture wiring works — but no one
 has actually opened the Sentry dashboard to confirm the event landed there
 end-to-end.
 
-## Transactional email (Resend, EMAIL_PROVIDER) — verified 2026-09-03
+### Showroom Editor funnel events
 
-Production on the VPS uses `EMAIL_PROVIDER=resend` with a dedicated
-Sending-access key stored only in `/opt/vuhera/shared/.env.production` and a
-verified sender on `vuherastudio.cloud`. Provider credentials and sender
-configuration must never enter Git, logs, shell history or diagnostic output.
+The frontend records the closed set `showroom_editor.opened`, `.ready`,
+`.first_asset_placed`, `.preview_entered`, `.validation`, `.publish`,
+`.recovery`, and `.task_duration`. Attributes are limited to `action`,
+`reason`, `result`, and `source`; values must be stable codes, not user text.
+The client-side adapter is failure-isolated, so unavailable or rejected Sentry
+events cannot interrupt editing. Confirm dashboard delivery only during a
+separately authorized rollout; no local test should claim that external proof.
 
-**Confirmed live (not assumed):** Resend verified the domain's DKIM, SPF and
-MX records; a controlled production message was accepted and marked delivered;
-and the application registration flow successfully dispatched its verification
-email during a controlled test. This proves transport and application dispatch,
-not authorization for Customer rollout. Keep
-`CUSTOMER_REGISTRATION_ENABLED`, `CUSTOMER_GOOGLE_AUTH_ENABLED`, and
-`CUSTOMER_COMMUNITY_ENABLED` false until cookie isolation, OAuth replay and
-moderation checks have passed in their approved rollouts.
+Run the deterministic desktop visual baseline with:
+
+```powershell
+cd frontend
+$env:E2E_BACKEND_PORT='4102'; $env:E2E_FRONTEND_PORT='4175'
+npx playwright test tests/showroom-editor-visual.spec.js --workers=1
+```
+
+The baselines cover populated 1280×720 and 1440×900 editor workspaces. Update
+them only after a reviewed intentional visual change, using
+`--update-snapshots` on the same Windows Chromium/SwiftShader environment.
+
+For the broader local production-build editor quality suite, use:
+
+```powershell
+cd frontend
+$env:PERF_DEBUG='1'
+npx playwright test tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js tests/showroom-editor-visual.spec.js --workers=1 --retries=0 --reporter=line
+```
+
+This exercises authoring, recovery, accessibility, keyboard workflow, preview,
+revision history, and 1280×720/1440×900 visual states against the isolated E2E
+database. It is engineering evidence only: headed checks on accepted physical
+hardware and the real-user study remain required before making a desirability
+claim.
+
+## Transactional email (Resend, EMAIL_PROVIDER) — configured 2026-07-26
+
+Release owner signed up for Resend (free tier) and provided an API key.
+`EMAIL_PROVIDER=resend` + `RESEND_API_KEY` set on Render production and
+staging; `FRONTEND_BASE_URL` fixed on production at the same time (see
+above). No verified sending domain exists yet, so `RESEND_FROM_EMAIL` is
+unset and defaults to Resend's shared sandbox address
+`onboarding@resend.dev`.
+
+**Confirmed live (not assumed):** Resend's sandbox domain restricts
+delivery to only the Resend account's own verified email address — a real
+registration attempt with any other recipient gets a 403
+(`"You can only send testing emails to your own email address"`). Until a
+real domain is verified in Resend and `RESEND_FROM_EMAIL` is set to an
+address on it, **verification and password-reset emails are not delivered
+to real customers** — only to the account owner's own inbox. Registration
+and login are not blocked by this (`emailVerifiedAt` is advisory, not a
+login gate), but "forgot password" is a dead end for anyone else until a
+domain is verified.
 
 **Found and fixed a real bug this surfaced:** the first deploy of
 `EMAIL_PROVIDER=resend` made every registration on staging return 500 —
@@ -660,6 +799,168 @@ reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
 
+### Preview Worker V2 rollout
+
+V2 is guarded by `PREVIEW_V2_ENABLED=false` by default. Before setting it to
+`true`, run the reviewed release image against the target database:
+
+```powershell
+cd backend
+npm run prisma:migrate:deploy
+npm run preview:queue:migrate
+npm run preview:queue:setup
+```
+
+  The same migration set includes `AssetPreviewJob.renderProfile`,
+  `renderFingerprint`, `PreviewWorkerHeartbeat`, and `PreviewArtifactCleanup`; do not enable the V2
+consumer against a database that has not applied the release migrations. The
+worker records an `ASSET_V2` heartbeat every 15 seconds. Its enabled Compose
+container checks the row every 30 seconds and becomes unhealthy after three
+misses. Operators can make the same read-only check without starting work:
+
+```powershell
+cd backend
+npm run preview:worker:health -- --worker=ASSET_V2 --max-age-seconds=45
+npm run preview:v2:canary:verify -- --environment staging
+```
+
+The canary verifier is read-only: it checks the installed pg-boss schema, the
+fresh `ASSET_V2` heartbeat, V3 preview audit, and queue counts in one JSON
+record. Production requires `--environment production --allow-production-read`.
+It exits nonzero for a missing/stale worker, unavailable queue, or audit
+findings; it neither enables a flag nor enqueues, deletes, or backfills work.
+
+On the production Compose host, run the two queue scripts from the
+`preview-worker` release image, not the slim `migrate` image (which contains
+Prisma but not `backend/scripts/`), and use `--no-deps` so the one-off command
+does not recreate PostgreSQL:
+
+```sh
+docker compose -f compose.production.yaml run --rm --no-deps preview-worker node scripts/migratePreviewQueue.js
+docker compose -f compose.production.yaml run --rm --no-deps preview-worker node scripts/setupPreviewQueues.js
+```
+
+`preview:queue:migrate` is the only approved pg-boss schema writer; the API
+and worker use `migrate:false` and fail closed when the schema is missing. The
+preview-worker image chooses the V2 consumer only when the flag is true. V2
+reads source bytes from private storage into a disposable `/tmp` workspace and
+only serves that workspace from localhost to Chromium. It never renders an R2
+public URL. Keep one V2 consumer at concurrency one, retire the GitHub cron
+before enabling it. V2 requires the authoritative `contentSha256` fingerprint
+on every READY MODEL/HDR source; hash legacy sources before the preview
+backfill, in reviewed bounded batches:
+
+```powershell
+cd backend
+npm run preview:fingerprint-backfill -- --limit=25
+npm run preview:fingerprint-backfill -- --execute --limit=25 --after-id=<last-asset-id>
+npm run preview:backfill
+```
+
+The fingerprint command is dry-run by default; `--execute` streams and hashes
+only READY MODEL/HDR records with a null fingerprint, then applies a
+compare-and-swap update that also checks the key, size, and status. If a source
+changes while hashing it is skipped and reported, never overwritten. Repeat
+the dry-run until it reports no candidates, then submit preview backfill.
+The Admin backfill endpoint also skips and reports legacy sources still missing
+that fingerprint instead of returning a batch-wide `409`; validate those assets
+or run the approved command above. An ETag is not a substitute for SHA-256.
+
+The current V3 renderer stores a normalized, versioned profile on each queued
+job. Its default selects an object-bounds camera and an automatic light/neutral/
+dark studio backdrop based on model-material luminance. An authorized admin may
+call `POST /api/admin/assets/:id/preview/regenerate` with an optional bounded
+`renderProfile` (`THREE_QUARTER_LEFT`/`THREE_QUARTER_RIGHT` and
+`STUDIO_LIGHT`/`STUDIO_NEUTRAL`/`STUDIO_DARK`); arbitrary camera coordinates,
+visitor state, URLs, and renderer options are rejected. The profile fingerprint
+is part of the immutable output key, so a policy change cannot overwrite an
+older result. Inspect the profile and safe preview status through the normal
+Admin asset response; do not use job IDs as an operational control plane. The
+legacy V1 consumer rejects an override with `409` rather than silently ignoring
+it; use default regeneration until V2 is canaried and enabled.
+
+Do not claim the two-minute P95 target from configuration. Capture queue age,
+render duration, success/retry/DLQ counts for a 10-preview/hour soak first.
+
+If a local V2 worker reports `STORAGE_OPERATION_FAILED` on every private GET
+immediately after rotating R2 keys, do not retry blindly. Development now
+fails fast with `R2_CREDENTIAL_ENV_CONFLICT` when an inherited shell
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, or `R2_SESSION_TOKEN` disagrees
+with `backend/.env`. Remove those stale exported variables and restart the
+worker; do not print or paste either credential into logs.
+
+### Assembled Showroom cover previews (feature-disabled)
+
+`ShowroomPreviewJob` is an additive, fenced state record for generated
+Showroom card images. It stores the published visual snapshot and immutable
+dependency fingerprints; `Showroom.thumbnailAssetId` and gallery media remain
+operator-controlled overrides. `SHOWROOM_PREVIEW_ENABLED=false` is the safe
+default. Do not enable it merely by deploying the code.
+
+After the database migration and the existing pg-boss setup have completed in
+the target environment, first run a dry-run and review its exact eligibility
+and skip counts plus the bounded candidate sample:
+
+```powershell
+cd backend
+npm run showroom-preview:backfill -- --limit=25
+```
+
+The command never writes unless both `--execute --confirm` are present. Its
+execute form also requires an explicit `--limit=1..200`; use the returned
+`nextCursor` as `--cursor=<id>` to continue the next bounded page. It skips
+manual thumbnail/gallery media, already-ready captures, and records without a
+published snapshot separately, so no editorial image is regenerated.
+
+Only after an explicitly approved production canary may an operator set
+`SHOWROOM_PREVIEW_ENABLED=true`, start the `showroom-previews` Compose profile
+(`showroom-preview-worker`), and submit a bounded batch:
+
+```powershell
+npm run showroom-preview:backfill -- --execute --confirm --limit=1
+```
+
+For an individual already-published Showroom, an authorized editor can use
+**Generate image**. It only queues the immutable published snapshot, returns
+safe state rather than a storage key/job id, and is audited as
+`showroom.preview.generate`; it never captures a draft or replaces a manual
+thumbnail.
+
+The worker materializes MODEL/HDR dependencies to disposable `/tmp`
+workspaces, serves them only through strict localhost file servers, renders a
+16:9 WebP card image, and publishes only if the generation/attempt fence still
+matches. It never renders a public R2 URL. Cover work is bounded to the first
+two visible placements ordered by `displayOrder`, with shadow maps disabled and
+an automatic geometry-bounds camera; the visitor renderer is not changed. A
+timeout is recorded as
+`SHOWROOM_PREVIEW_TIMEOUT`; worker logs include only duration and model/placement
+counts for diagnosis, never asset URLs or credentials. Stop the worker, disable
+the flag, and leave existing manual/gallery images untouched to roll back
+exposure; do not delete generated objects during rollback.
+
+### Raw R2 library inventory (read-only)
+
+Use the raw R2 inventory before proposing any existing-object registration,
+deduplication, archive, or deletion. It is evidence only: it creates no Asset
+rows, makes no storage writes, and never authorizes deletion.
+
+```powershell
+cd backend
+npm run asset:r2-library-manifest -- `
+  --environment production `
+  --allow-production-read `
+  --output C:\secure-evidence\r2-library-manifest.json
+```
+
+The output must remain outside the repository and is create-only. The command
+enumerates every managed R2 namespace, streams a SHA-256 for each object, and
+requires the listed key/size plus HEAD ETag, content type, custom metadata, and
+HTTP metadata to remain unchanged across the hash. It must run only while an
+independently enforced bucket-wide mutation fence is held; the command itself
+does not freeze credentials, Workers, provider writes, or existing presigned
+PUTs. Any listing limit, missing metadata, or identity drift invalidates the
+manifest and requires a fresh review rather than reuse of its digest.
+
 New Admin uploads use `POST /api/admin/uploads/sessions`. The browser keeps only
 the idempotency key/session ID in session storage (never a signed URL or admin
 credential), PUTs to the exact session staging key, then calls the session
@@ -682,13 +983,23 @@ $env:PREVIEW_WORKER_ONCE='1'; npm run preview:worker
 npm run preview:backfill
 npm run preview:audit
 npm run preview:cleanup:dry-run
-npm run preview:cleanup
+npm run preview:cleanup -- --execute --confirm
 ```
 
-`preview:audit` is read-only. `preview:cleanup` deletes orphan output assets and
-protects output assets referenced by Product, Showroom, or ShowroomTemplate
-thumbnails. Run `preview:cleanup:dry-run` first and preserve its JSON candidate
-list for comparison with the approved apply run.
+  `preview:audit` is read-only. For V3 it also verifies the normalized composition
+  fingerprint and immutable expected output key, so profile/key drift is reported
+  before any cleanup decision. `preview:cleanup` defaults to dry-run; applying
+  requires both `--execute --confirm` and rechecks relational and snapshot-JSON
+  references in a serializable transaction. It creates a durable
+  `PreviewArtifactCleanup` tombstone and removes the orphan Asset row before
+  issuing R2 `DeleteObject`; a new relational reference therefore makes the
+  transaction fail, while a storage error leaves a retryable tombstone instead
+  of reopening the reference race. `public/previews/` is a system-only namespace
+  and cannot be used through asset upload/admin key declarations. The V2 worker
+  drains one bounded cleanup batch at boot and every six hours by default
+  (`PREVIEW_CLEANUP_INTERVAL_MS`, clamped to 5 minutes–24 hours); maintenance
+  errors are logged as safe codes and never stop rendering. Run and retain the
+  dry-run JSON candidate list before a manual apply.
 
 The local 2026-07-19 cleanup removed 11 invalid READY jobs, 11 linked preview
 assets, and 3 orphan preview assets. Follow-up local audit returned zero findings.
@@ -722,16 +1033,16 @@ npm run showroom:lighting-audit -- --confirm-production-read-only
 It reports missing profiles, legacy/modern counts, snapshots over 12 lights,
 snapshots over two shadow spotlights, and draft/published profile mismatches.
 It never updates snapshots. Any repair is a separate, staging-first operation
-requiring approval. For the reader-first schema-v3 rollout, first deploy the
-new backend with `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION=2`; its response path
-normalizes old snapshots for v3-capable readers while storage writes remain
-v2. After the compatible frontend and backend are healthy, set the variable to
-`3`, deploy/restart the backend, and only then enable cinematic-lighting
-authoring and run `npm run config-snapshot:backfill` (dry-run before apply).
-Roll back by restoring the compatible artifacts and pinning writes to `2`;
-the writer keeps already-stored v3 rows at v3 while preventing new v2 rows
-from being upgraded. Never delete or down-migrate schema-v3 snapshots already
-stored.
+requiring approval. For the reader-first schema-v5 rollout, first deploy the
+compatible backend and frontend with `SHOWROOM_CONFIG_WRITE_SCHEMA_VERSION=4`;
+their readers accept v5 while writes remain v4. After they are healthy, set the
+variable to `5` and deploy/restart the backend. New or explicitly modernized
+showrooms can then use `lightingConfig.sun.syncExterior` to link the key light
+to the exterior sun; do not backfill that flag into existing showrooms because
+it changes their visible exterior. Roll back by restoring compatible artifacts
+and pinning writes to `4`; the writer keeps already-stored v5 rows at v5 while
+preventing new v4 rows from being upgraded. Never delete or down-migrate
+schema-v5 snapshots already stored.
 
 For local cinematic-lighting verification, build first, then run the headed
 matrix serially so GPU/browser work from parallel workers cannot contaminate
@@ -753,6 +1064,76 @@ idle for the 0/4/8/12-light matrix. It is frame-interval evidence, not GPU
 timing. A headless or SwiftShader result is useful for functional regression
 only; physical-device acceptance still requires approved headed checks on the
 target integrated-GPU laptop and mobile device.
+
+### Showroom Editor placement matrix
+
+The local production-build harness creates isolated 50, 200 and 500-placement
+Showroom drafts, records canvas-ready time, long tasks, status-bar render
+metrics, orbit frame intervals, browser/renderer/DPR context and network
+totals, and attaches one JSON artifact per fixture. Run it serially:
+
+```powershell
+cd frontend
+npm run build
+$env:PERF_DEBUG="1"
+$env:PERF_HEADED="1"
+npx playwright test tests/performance.debug.spec.js `
+  --grep "placement interaction performance" `
+  --headed --workers=1 --retries=0 --reporter=line
+```
+
+The fixture sends the normal full-snapshot draft contract. Admin JSON is
+therefore bounded at 1 MiB, which supports this heavy-scene envelope but is
+not an upload route. Headless/SwiftShader results prove repeatability and
+functional survival only; accept performance budgets only with the recorded
+headed target-device renderer.
+
+### Public Viewer streaming and 8 GB integrated-GPU evidence
+
+The public Viewer has a separate cold/warm 50/200/500-placement benchmark. It
+publishes disposable public fixtures containing multiple distinct model URLs,
+records initial-region readiness, initial network bytes/assets, frame-interval
+p95/p99, interaction long tasks, renderer memory buckets and browser renderer
+errors, then attaches one JSON artifact per cold/warm fixture. It does not use
+the Admin placement matrix as Viewer performance evidence. Run it serially on
+the approved Chrome and Edge 8 GB RAM / integrated-GPU desktop, with streaming
+explicitly enabled for the streaming rollout candidate:
+
+```powershell
+cd frontend
+npm run build
+$env:PERF_DEBUG="1"
+$env:PERF_HEADED="1"
+$env:VITE_SHOWROOM_STREAMING_ENABLED="true"
+npx playwright test tests/performance.debug.spec.js `
+  --grep "public viewer .*cold and warm performance" `
+  --headed --workers=1 --retries=0 --reporter=line
+```
+
+For a reproducible software-renderer regression profile, omit `PERF_HEADED`
+and set `PERF_SOFTWARE_RENDERING=1`. This profile is never acceptance evidence:
+if Chromium cannot initialize WebGL and the Viewer enters Lite fallback, record
+the renderer as unavailable rather than reporting frame-time results.
+
+Headless/SwiftShader results prove functional survival only. For the accepted
+headed browser and the candidate production-release artifact, record GPU/browser/driver,
+screen resolution, cold and warm artifacts, context-loss/error count and the
+telemetry aggregate. Accept the candidate only when it becomes interactive
+after its initial region is ready, active-frame p95 is at most 33 ms, no
+interaction long task exceeds 100 ms, and no renderer fallback was caused by a
+non-WebGL load failure. Repeat the separately mandatory mobile evidence in the
+release checklist; this desktop evidence does not replace it.
+
+Roll out in two reversible steps: first publish only complete derivatives and
+enable adaptive selection (the content recommendation can cap HIGH); then
+enable Viewer streaming after the approved 8 GB device evidence. The current
+topology has no isolated application staging backend, and these Vite flags are
+global per artifact rather than a percentage canary. Keep the previous immutable
+artifact ready and roll back by rebuilding it or setting
+`VITE_SHOWROOM_STREAMING_ENABLED=false`; do not delete source or derivative
+assets. Viewer telemetry is allowlisted/aggregated only (`ready`, `degraded`,
+tier, streaming progress, post-processing outcome, raycast and memory buckets)
+and must never contain a showroom ID, asset URL or customer data.
 
 ### Re-authoring a room asset for cinematic lighting
 
@@ -812,8 +1193,8 @@ Before Product rollout, smoke editor, public detail, quick-view and Product moda
 at Chrome 1280×720 on the integrated-GPU baseline. Confirm no third-party HDR
 request, no loading overlay after a 4 s desktop/6 s constrained preparation
 timeout, transition p95 below 33 ms and no continuous stall over 250 ms. Repeat on
-a real mid-range Android device from 2023 or newer at staging; CI is not evidence
-for physical-device GPU performance.
+a real mid-range Android device from 2023 or newer against the local release
+candidate; CI is not evidence for physical-device GPU performance.
 
 ### Public catalog synthetic web-vitals profile
 
@@ -882,6 +1263,12 @@ Queue depth and oldest-pending-job age are exposed via
 authored content or PII). This is what should feed an eventual O3/OPS-002
 alert once an uptime/alerting destination exists; today it's a manual
 check, not a subscribed alert.
+
+Production canary on 2026-08-28 verified the V2/V3 asset worker with a fresh
+heartbeat, pg-boss schema, zero queue backlog and a clean V3 preview audit.
+The VPS `preview-worker` is the automatic consumer; the legacy GitHub V1
+workflow is disabled. Admin regeneration remains the manual path and enqueues
+bounded work for that consumer rather than running Chromium in the API process.
 
 ### Upload-session expiry sweep
 
@@ -990,152 +1377,17 @@ row-version, upload-session ownership/capability state, private object identity,
 or live public HEAD+Range identity uncertainty. Approval also rejects inventory
 older than five minutes, incomplete per-Asset coverage, AssetUsage cardinality
 drift, missing write-lock/presign-freeze evidence, and batches above five cleanup
-units (the production canary is exactly one). A cleanup unit is the logical
-Asset plus its approved row/final/staging records, not each raw candidate row;
-the canonical candidate identities are bound to approval by
-`candidateSetDigest`. Database scans stop at a hard
+units (the production canary is exactly one). Database scans stop at a hard
 10,000-row ceiling; relation fanout and JSON snapshot bytes are bounded; exact
-object/public probes use fixed concurrency and abort timed-out private HEADs.
-Migration `20260804153000_add_asset_cleanup_journal` adds the durable operation
-and application-enforced append-only candidate event journal. Migration
-`20260804154000_add_asset_presign_leases` makes every active Admin upload path
-(upload sessions, legacy compatibility path, and signed avatar uploads) register
-a conservative capability lease before signing. The historical
-`20260804155000_harden_asset_cleanup_coordination` checksum is unchanged.
-Forward preflight `20260804154500_preflight_asset_cleanup_coordination` rejects
-pre-existing operations before coordination DDL and installs a temporary DB
-trigger that fences new registration until hardening finishes. Its transaction
-takes the cleanup advisory lock and a table lock before the zero-row check, so
-registration cannot enter between the check and trigger installation; such
-state must be reconciled rather than guessed. Transactional forward migration
-`20260804156000_bind_asset_cleanup_approval` takes the maintenance advisory
-lock and adds candidate digest/logical-unit, DB fingerprint, backend revision,
-deployment epoch, approval expiry, and attestation fields with idempotent column
-creation for the one recognized interim layout, then removes the temporary
-trigger. Render first runs `npm run asset-cleanup:migration-preflight`, which
-accepts only recognized ordered states across cleanup migrations `154500`
-through `157000`, requiring zero cleanup operations until the binding migration
-has applied. Current schema may retain durable cleanup history. It binds all four migration
-checksums, the target `DATABASE_URL?schema=`, tracked cleanup-column
-type/nullability/default contracts, the temporary fence, and the runtime
-identity singleton contract. Unknown cleanup checksums or tracked-contract drift
-fail closed; this sentinel is not a general whole-database drift detector.
-Migration `20260804157000_add_asset_runtime_identity` creates a constrained
-singleton installation UUID used in database binding. `verify-migrations.js` proves a
-schema-clean preflight failure and upgrade from an already-applied historical
-`155000` checksum and the recognized interim layout, plus real concurrent insert
-blocking between the zero-row check and committed trigger. It also deploys into
-a non-`public` target schema and proves a nullable-column drift is rejected.
+object/public probes use fixed concurrency and abort timed-out private HEADs. It deliberately
+does not expose an apply command: append-only external approval/journaling,
+upload quiescence/late-PUT proof, quarantine restore proof, and production
+authorization are still mandatory blockers.
 
-If `20260804154500_preflight_asset_cleanup_coordination` is recorded failed
-because operations already existed, first preserve evidence and reconcile those
-operations under explicit authorization. After the read-only preflight reports
-an accepted zero-operation layout, and only then, mark that migration for retry:
-
-```bash
-npx prisma migrate resolve --rolled-back 20260804154500_preflight_asset_cleanup_coordination
-npm run asset-cleanup:migration-preflight
-npm run prisma:migrate:deploy
-```
-
-Never use `migrate resolve` to bypass unreconciled rows, an unknown checksum, or
-schema drift.
-Lease registration and cleanup activation share an advisory lock. `ACTIVE`
-leases block indefinitely; settled/unknown deadlines are recomputed after the
-signing callback, and activation also checks persisted upload/avatar capability
-expiry plus five minutes. After the lease-aware backend revision is live on all
-signers, attest that exact revision and start the 24h05 pre-lease drain with:
-
-```bash
-npm run asset-cleanup:attest-presign-deployment -- \
-  --expected-backend-revision=<sha> \
-  --expected-backend-deployment-epoch=sha256:<digest> \
-  --expected-database-fingerprint=sha256:<digest>
-```
-
-`TARGET_ENVIRONMENT` must equal `SHOWROOM_ENVIRONMENT`; the expected SHA,
-deployment-epoch fingerprint and database fingerprint must match the running
-process and connected `DATABASE_URL`. On the current single-instance Render API,
-the epoch is derived from Render's documented unique `RENDER_INSTANCE_ID`;
-non-Render environments derive it from `ASSET_PRESIGN_DEPLOYMENT_EPOCH`, whose
-nonce must change for every deployment/restart, including a rollback or same-SHA
-redeploy (https://render.com/docs/environment-variables). Registration persists
-`approvalValidUntil`, the earlier of manifest expiry and the five-minute
-inventory freshness boundary. A new operation rejects an expired artifact, but
-an exact lost-response retry returns the already committed operation even after
-expiry. PostgreSQL `clock_timestamp()` is read only after the maintenance lock
-is acquired, so lock contention cannot preserve a stale transaction-start time.
-That trusted wall clock gates the single atomic `PLANNED` to
-`RUNNING` activation; per-candidate registration cannot strand an already
-running multi-candidate operation at the expiry boundary. Activation compares
-the operation and barrier to the current process's environment, DB fingerprint,
-revision, and deployment epoch. Every later journal mutation, rollback-state
-change, and non-idempotent finalization rechecks the same runtime binding; a
-restart, deploy, or restore requires separately authorized recovery rather than
-continuing under copied state. Production additionally requires
-`--allow-production-attestation --confirm-production-attestation`. Never roll
-back to a pre-lease signer after attestation. If that occurs, roll forward to
-the lease-aware revision, re-attest, and wait the full drain again. Do not clear
-a crashed `ACTIVE` lease manually.
-Successful settled leases older than 30 days are pruned only by the explicitly
-confirmed `npm run upload-session:sweep`; `ACTIVE` and `UNKNOWN` evidence is
-never removed by that retention path.
-
-Local and private R2 providers can create a private
-`cleanup-quarantine/<operation-uuid>/<source-key>` copy without deleting the
-source. `cleanup-quarantine/` is reserved: ordinary Asset keys and every generic
-provider put, presigned PUT, presigned read, promotion, public-URL resolution,
-and unprivileged delete reject it, including mixed-case variants.
-`quarantineObject` alone may
-write the exact lowercase `<operation-uuid>/<source-key>` mapping. Local bytes live outside the public
-`/storage` root and use a strong file generation fence; reconciliation
-re-inspects the current source path after hashing. The destination is no-clobber
-and both byte streams must produce the same SHA-256; R2 source GET is additionally
-ETag-fenced. A retry
-reconciles an exact existing copy after crash/lost response and rejects any
-digest drift. The schema-v2 create-only filesystem evidence adapter exact-replays
-identical canonical records whose digest also binds the environment, and rejects
-conflicting replay/symlinked boundaries/unknown
-environments, and remains local/staging-only rather than provider WORM. There is still deliberately
-no apply command. The remaining mandatory blockers are: an enforced lock/lease
-for every content/reference writer and non-HTTP worker, a production external
-append-only authority, crash-safe apply/compensation and exact-key restore,
-staging late-PUT/apply/rollback rehearsal, selective DB graph rollback, and
-production authorization. Before any attestation, provider evidence must also
-prove the old Render signer no longer serves traffic and the API remains a
-single instance. `RENDER_INSTANCE_ID` identifies only the current instance; a
-multi-instance service requires a separate deployment-wide convergence design.
-
-The database fingerprint hashes the credential-free endpoint/schema together
-with the `AssetRuntimeIdentity.installationId` singleton, current PostgreSQL
-database OID, and external `ASSET_DATABASE_GENERATION` nonce. The nonce lives in
-the provider control plane, outside database backups, is mandatory for cleanup
-evidence, and must be a new random value after every restore/clone/swap. A
-logical restore/recreate also changes the OID. For every approved restore, keep
-the API and all cleanup executors stopped, select the exact target schema from
-`DATABASE_URL?schema=`, rotate both the external nonce and installation UUID,
-and reconcile every `RUNNING`, `FAILED`, or `ROLLBACK_REQUIRED` operation under
-explicit recovery authority before service resumes:
-
-```sql
-BEGIN;
-LOCK TABLE "<target_schema>"."AssetRuntimeIdentity" IN ACCESS EXCLUSIVE MODE;
-UPDATE "<target_schema>"."AssetRuntimeIdentity"
-SET "installationId" = gen_random_uuid()::text
-WHERE "id" = 'primary';
-COMMIT;
-```
-
-Verify exactly one row changed and query active cleanup statuses in the same
-qualified schema. Do not resume while any active state is unreconciled. Prove an
-old active operation now fails `CLEANUP_RUNTIME_BINDING_MISMATCH`; never copy an
-approval/barrier across rotation. Manifest collection requires
-`SHOWROOM_ENVIRONMENT`, the deployed backend
-revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), a deployment-epoch source
-(`RENDER_INSTANCE_ID`, or the rotated `ASSET_PRESIGN_DEPLOYMENT_EPOCH`
-fallback), and
-`ASSET_WORKER_REVISION` plus the external `ASSET_DATABASE_GENERATION`. DB and storage identities are emitted only as SHA-256
-fingerprints; the raw installation UUID and DB OID are not emitted. Staging must use the separate `showroom-staging-assets` R2 bucket
+Manifest collection requires `SHOWROOM_ENVIRONMENT`, the deployed backend
+revision (`RENDER_GIT_COMMIT` or `GIT_COMMIT_SHA`), and
+`ASSET_WORKER_REVISION`. DB and storage identities are emitted only as SHA-256
+fingerprints. Staging must use the separate `showroom-staging-assets` R2 bucket
 and Worker environment declared in `workers/asset-proxy/wrangler.jsonc`; verify
 with `npm run deploy:staging:dry-run`, then create/bind/deploy only after
 Cloudflare authentication and provider read-back.
@@ -1149,6 +1401,25 @@ npm run staging:read
 npm run staging:account
 npm run staging:write
 ```
+
+`staging:read` invokes `smoke-read.js --environment=staging`. It rejects a
+production-looking backend or Worker origin before any network request, requires
+both origins to be plain HTTP(S) origins with an explicit staging/preview/test
+hostname label, and bounds public and
+authenticated requests to 15 seconds by default (`SMOKE_REQUEST_TIMEOUT_MS`
+overrides that duration). Do not work around this guard by invoking the script
+without its environment flag; use a separately named, explicitly approved
+production read-only procedure when production evidence is required.
+
+There is currently no isolated application staging backend. Do not point these
+commands at production or bypass their guard. For editor/runtime releases, run
+the local full gate and accepted-device evidence first, perform the approved
+production read-only health/critical-flow check, and retain the prior artifact
+for rollback. For a Viewer-flag candidate, deploy an immutable production
+artifact with the flag off before considering a separately verified activation.
+Because the Viewer flags are build-time and global, a percentage or per-operator
+production canary requires a future scoped runtime gate; it must not be claimed
+from the current artifact switches.
 
 `staging:write` is currently intentionally fail-closed before any mutation.
 The retired smoke used the legacy provisional-Asset upload API and depended on
@@ -1164,3 +1435,40 @@ rollback.
 For Product 3D rollback, deploy the previous artifact and set
 `ASSET_PUBLIC_ENFORCEMENT=false`; retain additive availability/complexity metadata
 and the Environment catalog. Do not roll back by deleting verification records.
+
+## Adaptive showroom MODEL derivatives
+
+Generation and adaptive selection are disabled by default. Independent controls:
+
+- API enqueue: `ASSET_DERIVATIVE_ENQUEUE_ENABLED=true`.
+- Dedicated consumer: `ASSET_DERIVATIVE_WORKER_ENABLED=true` with
+  `npm run derivative:worker`; keep recipe-v1 concurrency at one per process.
+- Viewer: build with `VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED=true`. It still
+  fails closed to HIGH unless both derivative tiers have complete active-recipe
+  manifest coverage. With coverage, a manifest `contentRecommendation` caps
+  the visitor's selected tier to the more conservative content/device tier;
+  it is not an operator override.
+
+Run from `backend/`:
+
+```powershell
+npm run derivative:backfill -- --limit=25
+npm run derivative:backfill -- --execute --limit=25 --after-id=<id>
+npm run derivative:report
+npm run derivative:orphan-inventory
+```
+
+Backfill is dry-run unless `--execute` is explicit and batches are capped at
+250. Orphan inventory is bounded, marks findings `deletionBlocked`, and never
+deletes R2 objects. Staging order is migrate -> deploy worker disabled ->
+dry-run/report -> enable worker -> one-asset execute -> verify object provenance,
+private checksum and public checksum -> inspect job/audit events -> expand.
+
+Pause by disabling/stopping only the derivative worker. Roll back the viewer by
+rebuilding with its flag false; disable enqueue and worker independently. Keep
+originals, READY outputs and orphan evidence. Alert on oldest PENDING age,
+expired leases/reclaims, terminal failure by bounded code/tier/recipe,
+compression/coverage, viewer selection/fallback, scene preparation, p95 renderer
+downgrade and WebGL context loss. Never attach raw URLs, tokens, hashes or user
+data. Repository configuration is not evidence that a provider worker,
+dashboard, staging backfill or production flag has been provisioned.

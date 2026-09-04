@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 // HotspotPanel is a React component (no DOM renderer under node --test), so we
 // assert on its source plus the i18n keys the new list actions depend on.
 const panelSource = readFileSync(new URL("../src/admin/editor/HotspotPanel.jsx", import.meta.url), "utf8");
+const toolbarSource = readFileSync(new URL("../src/admin/editor/CanvasToolbar.jsx", import.meta.url), "utf8");
 // X3 (MAINT-002) split .pe-* rules out of index.css into their own
 // ownership file, loaded by ProductVisualEditorPage.jsx — concatenate both
 // so these source-text assertions still find them.
@@ -47,11 +48,52 @@ describe("HotspotPanel list actions", () => {
     assert.ok(panelSource.includes("GripVertical"), "must render a drag-handle icon");
   });
 
-  it("keeps annotation placement and history in the canvas tool strip only", () => {
+  it("aligns the numbered marker with the title row and reserves the accent border for saved camera views", () => {
+    assert.match(
+      editorStyles,
+      /\.pe-panel button\.pe-hotspot-card-select,\s*\.pe-hotspot-inspector button\.pe-hotspot-card-select\s*\{[^}]*grid-template-rows:\s*auto auto/,
+    );
+    assert.match(editorStyles, /\.pe-hotspot-card-index\s*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1/);
+    assert.match(editorStyles, /\.pe-hotspot-card-title\s*\{[^}]*grid-column:\s*3[^}]*grid-row:\s*1/);
+    assert.match(editorStyles, /\.pe-hotspot-card-meta\s*\{[^}]*grid-column:\s*3[^}]*grid-row:\s*2/);
+    assert.ok(panelSource.includes("has-saved-focus"));
+    assert.ok(!panelSource.includes("has-anchor-fallback"));
+    assert.match(editorStyles, /\.pe-hotspot-card-item\.has-saved-focus\s*\{/);
+  });
+
+  it("consolidates secondary hotspot actions into one labelled overflow menu", () => {
+    assert.ok(panelSource.includes('import { ActionMenu } from "../primitives/ActionMenu.jsx"'));
+    assert.ok(panelSource.includes('key: "move-up"'));
+    assert.ok(panelSource.includes('key: "move-down"'));
+    assert.ok(panelSource.includes('key: "move"'));
+    assert.ok(panelSource.includes('key: "remove"'));
+    assert.match(editorStyles, /\.pe-hotspot-card-actions\s*\{[^}]*align-self:\s*center/);
+  });
+
+  it("keeps annotation creation in the inspector instead of the global canvas toolbar", () => {
     assert.ok(!panelSource.includes("undoHotspot"));
     assert.ok(!panelSource.includes("redoHotspot"));
-    assert.ok(!panelSource.includes("setHotspotPlacementMode"));
-    assert.ok(!panelSource.includes("hotspotPanel.place"));
+    assert.ok(panelSource.includes("setHotspotPlacementMode"));
+    assert.ok(panelSource.includes("hotspotPanel.addHotspot"));
+    assert.ok(!toolbarSource.includes("MapPin"));
+    assert.ok(!toolbarSource.includes("placeHotspotOnModel"));
+    assert.ok(!toolbarSource.includes("placeHotspotOnFloor"));
+  });
+
+  it("keeps the hotspot total on the same header row as its title", () => {
+    assert.match(
+      panelSource,
+      /<div className="pe-hotspot-head">\s*<h3 className="pe-panel-title">\{t\("hotspotPanel\.title"\)\}<\/h3>\s*<span>\{hotspots\.length\}\/50<\/span>\s*<\/div>/,
+    );
+  });
+
+  it("keeps the creation action compact and groups navigation settings with context", () => {
+    assert.match(editorStyles, /\.pe-hotspot-place-card button:not\(\.pe-editor-icon-button\)[^{]*\{[^}]*white-space:\s*nowrap/);
+    assert.match(editorStyles, /\.pe-hotspot-card-item button\.pe-editor-icon-button\s*\{/);
+    assert.ok(panelSource.includes("pe-hotspot-navigation-card"));
+    assert.ok(panelSource.includes("pe-hotspot-navigation-control"));
+    assert.match(editorStyles, /\.pe-hotspot-navigation-card\s*\{/);
+    assert.ok(panelSource.includes("hotspotPanel.navigationDescription"));
   });
 
   it("provides explicit keyboard reorder actions", () => {
@@ -73,6 +115,10 @@ describe("editor i18n has the new list-action labels in both locales", () => {
       assert.equal(typeof dict.hotspotPanel?.clickCount_other, "string");
       assert.equal(typeof dict.hotspotPanel?.moveHotspot, "string");
       assert.equal(typeof dict.hotspotPanel?.removeHotspot, "string");
+      assert.equal(typeof dict.hotspotPanel?.addHotspot, "string");
+      assert.equal(typeof dict.hotspotPanel?.moreActions, "string");
+      assert.equal(typeof dict.hotspotPanel?.navigationDescription, "string");
+      assert.equal(typeof dict.hotspotPanel?.showNumbersDescription, "string");
     });
   }
 });

@@ -63,6 +63,7 @@ test("12 showroom cards stay below 50 KB and independent of 200/500-placement sc
     for (const card of body.data) {
       assert.deepEqual(Object.keys(card).sort(), [
         "description",
+        "gallery",
         "id",
         "name",
         "placementCount",
@@ -71,11 +72,13 @@ test("12 showroom cards stay below 50 KB and independent of 200/500-placement sc
         "spaceType",
         "thumbnailAssetId",
         "thumbnailUrl",
+        "visual",
       ]);
       assert.equal("placements" in card, false);
       assert.equal("draft" in card, false);
       assert.equal("publishedConfig" in card, false);
       assert.equal("products" in card, false);
+      assert.deepEqual(card.gallery, []);
     }
     assert.equal(
       JSON.stringify(body.data[0]).length,
@@ -91,6 +94,56 @@ test("12 showroom cards stay below 50 KB and independent of 200/500-placement sc
     await prisma.showroom.deleteMany({
       where: { id: { in: showrooms.map((showroom) => showroom.id) } },
     });
+  }
+});
+
+test("catalog projects only the first two gallery items from a dense published snapshot", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const showroomId = randomUUID();
+  const name = `Gallery projection ${suffix}`;
+  const assets = await Promise.all([0, 1, 2].map((index) => prisma.asset.create({
+    data: {
+      key: `images/catalog-gallery-${suffix}-${index}.webp`,
+      kind: "IMAGE",
+      status: "READY",
+    },
+  })));
+
+  try {
+    await prisma.showroom.create({
+      data: {
+        id: showroomId,
+        name,
+        slug: `gallery-projection-${suffix}`,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+        publishedConfig: {
+          create: {
+            configSnapshot: {
+              gallery: assets.map((asset, index) => ({
+                id: `gallery-${index + 1}`,
+                assetId: asset.id,
+                altText: `Detail ${index + 1}`,
+              })),
+              placements: Array.from({ length: 500 }, (_, index) => ({
+                id: `dense-placement-${index}`,
+                position: [index, 0, 0],
+              })),
+            },
+          },
+        },
+      },
+    });
+
+    const response = await fetch(`${apiBaseUrl}/showrooms?q=${encodeURIComponent(name)}&limit=1`);
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.data[0].gallery.map((item) => item.id), ["gallery-1", "gallery-2"]);
+    assert.ok(Buffer.byteLength(JSON.stringify(body)) < 5 * 1024);
+  } finally {
+    await prisma.showroom.delete({ where: { id: showroomId } }).catch(() => {});
+    await prisma.asset.deleteMany({ where: { id: { in: assets.map((asset) => asset.id) } } });
   }
 });
 

@@ -8,6 +8,9 @@ import {
   CircleHelp,
   Filter,
   Globe2,
+  LayoutGrid,
+  List,
+  LoaderCircle,
   Pencil,
   Plus,
   Search,
@@ -20,14 +23,21 @@ import {
   EmptyState,
   FormSkeleton,
   Modal,
-  Pagination,
+  CompactPager,
   SortableHeader,
   StatusBadge,
   useToast,
 } from "./AdminCommon";
 import { ActionMenu } from "./primitives/ActionMenu.jsx";
-import { DataTable } from "./primitives/DataTable.jsx";
-import { buildListUrl, parseListParams } from "./adminListUrlParams.js";
+import { AdminListWorkspace } from "./primitives/AdminListWorkspace.jsx";
+import { CatalogFilterRow } from "./primitives/CatalogFilterRow.jsx";
+import { CatalogListContext, CatalogListToolbar, CatalogViewModeSwitch } from "./primitives/CatalogListToolbar.jsx";
+import { CatalogTableFrame, CatalogTableLoadingRows } from "./primitives/CatalogTableFrame.jsx";
+import { VisualProvenanceBadge } from "./primitives/VisualProvenanceBadge.jsx";
+import { useAdminListSearch } from "./primitives/useAdminListSearch.js";
+import { useAdminResourceList } from "./primitives/useAdminResourceList.js";
+import { useCatalogListUrlState } from "./primitives/useCatalogListUrlState.js";
+import { useCatalogPageBounds } from "./primitives/useCatalogPageBounds.js";
 import { Tooltip } from "../components/ui/Tooltip";
 import {
   createEnvironment,
@@ -71,21 +81,27 @@ function useEnvironmentFilterOptions() {
 }
 
 const ENVIRONMENT_PAGE_SIZE = 20;
-const SEARCH_DEBOUNCE_MS = 300;
 
-export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
+export function EnvironmentListPage({ adminApiKey, cacheScope = null, onNavigate, search }) {
   const { t } = useTranslation("admin");
   const filterOptions = useEnvironmentFilterOptions();
-  const { status: statusFilter, q, sort, order, offset } = parseListParams(search);
-  const searchParams = new URLSearchParams(search);
-  const defaultStateFilter = searchParams.get("defaultState") ?? "";
-  const editEnvironmentId = searchParams.get("edit");
-  const [queryInput, setQueryInput] = useState(q);
-  const [queryInputSyncedTo, setQueryInputSyncedTo] = useState(q);
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loadedKey, setLoadedKey] = useState(null);
-  const [error, setError] = useState(null);
+  const catalog = useCatalogListUrlState({
+    path: "/admin/environments",
+    search,
+    onNavigate,
+    pageSize: ENVIRONMENT_PAGE_SIZE,
+    views: ["table", "cards"],
+    legacyDefaultState: true,
+    legacyModalKey: "edit",
+  });
+  const { status: statusFilter, q, sort, order, limit, offset, view: viewMode, modal, item: modalItem, search: catalogSearch } = catalog;
+  const defaultStateFilter = new URLSearchParams(catalogSearch).get("isDefault") === "true"
+    ? "DEFAULT"
+    : new URLSearchParams(catalogSearch).get("isDefault") === "false" ? "NON_DEFAULT" : "";
+  const editEnvironmentId = modal === "edit" ? modalItem : "";
+  const [queryInput, setQueryInput] = useAdminListSearch({ query: q, search: catalogSearch, path: "/admin/environments", onNavigate });
+  const [filtersOpen, setFiltersOpen] = useState(() => Boolean(statusFilter || defaultStateFilter));
+  const [actionError, setActionError] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archivingId, setArchivingId] = useState(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -101,46 +117,31 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
     environment: null,
   });
   const toast = useToast();
-  const loading = loadedKey !== search;
-
-  if (q !== queryInputSyncedTo) {
-    setQueryInputSyncedTo(q);
-    setQueryInput(q);
-  }
-
-  useEffect(() => {
-    if (queryInput === q) return undefined;
-    const timer = setTimeout(() => {
-      onNavigate(buildListUrl("/admin/environments", search, { q: queryInput }));
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the debounced value or the URL's own q changes
-  }, [queryInput, q]);
-
-  const refreshEnvironments = useCallback((options = {}) => loadAdminEnvironments(adminApiKey, options).then((res) => {
-    setItems(res.data.map(withEnvironmentDisplayState));
-    setTotal(res.total);
-    setLoadedKey(search);
-    setError(null);
-  }).catch((err) => {
-    if (err.name === "AbortError") return;
-    setLoadedKey(search);
-    setError(err);
-  }), [adminApiKey, search]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    refreshEnvironments({
-      limit: ENVIRONMENT_PAGE_SIZE,
+  const loadPage = useCallback(async ({ signal }) => {
+    const res = await loadAdminEnvironments(adminApiKey, {
+      limit,
       offset,
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(defaultStateFilter ? { isDefault: defaultStateFilter === "DEFAULT" } : {}),
       ...(q ? { q } : {}),
       ...(sort ? { sort, order } : {}),
-      signal: controller.signal,
+      signal,
     });
-    return () => controller.abort();
-  }, [adminApiKey, refreshEnvironments, offset, statusFilter, defaultStateFilter, q, sort, order]);
+    return { data: res.data.map(withEnvironmentDisplayState), total: res.total };
+  }, [adminApiKey, defaultStateFilter, limit, offset, order, q, sort, statusFilter]);
+  const {
+    items,
+    total,
+    error,
+    hasLoadedResponse,
+    initialLoading,
+    refreshing,
+    retry,
+    dismissError,
+    refresh,
+    invalidateCache,
+  } = useAdminResourceList({ adminApiKey, cacheScope, list: "environments", search: catalogSearch, loadPage });
+  const searchParams = new URLSearchParams(catalogSearch);
 
   useEffect(() => {
     if (!editEnvironmentId) {
@@ -209,53 +210,57 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   const selectedAsset = editor.environment?.hdrAsset ?? null;
   const activeFilterCount = [statusFilter, defaultStateFilter].filter(Boolean).length;
   const sortState = { key: sort || null, direction: order };
+  const hasPrev = offset > 0;
+  const hasNext = offset + limit < total;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + items.length, total);
+  useCatalogPageBounds({ hasLoadedResponse, total, itemCount: items.length, offset, limit, navigate: catalog.navigate });
 
   function updateFilter(key, value) {
-    onNavigate(buildListUrl("/admin/environments", search, { [key]: value }));
+    if (key === "defaultState") {
+      catalog.navigate({ isDefault: value === "DEFAULT" ? "true" : value === "NON_DEFAULT" ? "false" : "" });
+      return;
+    }
+    catalog.navigate({ [key]: value });
   }
 
   function clearFilters() {
-    onNavigate("/admin/environments");
+    catalog.navigate({ status: "", isDefault: "" });
   }
 
   function toggleSort(column) {
     const next = sort !== column ? "asc" : order === "asc" ? "desc" : null;
-    onNavigate(buildListUrl("/admin/environments", search, next ? { sort: column, order: next } : { sort: "", order: "" }));
+    catalog.navigate(next ? { sort: column, order: next } : { sort: "", order: "" });
   }
 
   function paginate(newOffset) {
-    onNavigate(buildListUrl("/admin/environments", search, { offset: newOffset > 0 ? String(newOffset) : "" }));
+    catalog.navigate({ offset: newOffset > 0 ? String(newOffset) : "" });
   }
 
   function reload() {
-    return refreshEnvironments({
-      limit: ENVIRONMENT_PAGE_SIZE,
-      offset,
-      ...(statusFilter ? { status: statusFilter } : {}),
-      ...(defaultStateFilter ? { isDefault: defaultStateFilter === "DEFAULT" } : {}),
-      ...(q ? { q } : {}),
-      ...(sort ? { sort, order } : {}),
-    });
+    invalidateCache();
+    return refresh();
   }
 
   function openEditor(environmentId) {
-    onNavigate(buildListUrl("/admin/environments", search, { edit: environmentId }));
+    catalog.navigate({ modal: "edit", item: environmentId });
   }
 
   function closeEditor() {
-    onNavigate(buildListUrl("/admin/environments", search, { edit: "" }));
+    catalog.navigate({ modal: "", item: "" });
   }
 
   async function confirmArchive() {
     if (!archiveTarget || archivingId) return;
     setArchivingId(archiveTarget.id);
+    setActionError(null);
     try {
       await updateEnvironment(archiveTarget.id, { status: "ARCHIVED" }, adminApiKey);
       await reload();
       toast?.(t("environments.toastArchived", { name: archiveTarget.name }));
       setArchiveTarget(null);
     } catch (error) {
-      setError(error);
+      setActionError(error);
     } finally {
       setArchivingId(null);
     }
@@ -316,7 +321,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
   }
 
   return (
-    <section className="admin-list-page">
+    <section className="admin-list-page admin-list-page--viewport admin-environments-list">
       {archiveTarget && (
         <ConfirmDialog
           title={t("environments.archiveDialogTitle")}
@@ -348,12 +353,18 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
       )}
 
       {searchParams.get("message") && <p className="admin-success">{searchParams.get("message")}</p>}
-      {loading && <p className="admin-muted">{t("environments.loading")}</p>}
-      {!loading && error && <AdminError error={error} />}
+      {(error || actionError) && (
+        <div className="admin-products-list-error">
+          <AdminError error={error ?? actionError} onDismiss={error ? dismissError : () => setActionError(null)} />
+          {error && <button type="button" className="admin-assets-button" onClick={retry}>{t("retry")}</button>}
+        </div>
+      )}
 
-      {!loading && !error && (
-        <>
-          <div className="admin-assets-topbar">
+      <AdminListWorkspace
+        className="admin-environments-workspace"
+        filtersOpen={filtersOpen}
+        toolbar={(
+          <CatalogListToolbar label={t("environments.filtersAriaLabel")}>
             <label className="admin-assets-toolbar__search">
               <span className="admin-assets-searchbox">
                 <Search size={15} />
@@ -366,17 +377,36 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 />
               </span>
             </label>
-            <FilterSelect
-              label={t("environments.filterStatusLabel")}
-              value={statusFilter}
-              options={filterOptions.status}
-              onChange={(value) => updateFilter("status", value)}
-              className="admin-assets-toolbar__status"
-            />
-            <div className="admin-assets-toolbar__summary" aria-label={t("environments.searchResultsSummaryAriaLabel")}>
-              <span>{t("pagination.rangeOfTotal", { ns: "common", start: total === 0 ? 0 : offset + 1, end: Math.min(offset + items.length, total), total })}</span>
+            <button
+              type="button"
+              className={`admin-assets-button admin-list-toolbar__filter-toggle${activeFilterCount > 0 ? " is-active" : ""}`}
+              aria-expanded={filtersOpen}
+              aria-controls="environment-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <Filter size={14} aria-hidden="true" />
+              <span>{t("products.filtersHeading")}</span>
+              {activeFilterCount > 0 && <span className="admin-list-toolbar__filter-count">{activeFilterCount}</span>}
+            </button>
+            <CatalogListContext>
+              <strong>{t("pagination.rangeOfTotal", { ns: "common", start: rangeStart, end: rangeEnd, total })}</strong>
+            </CatalogListContext>
+            <div className="admin-list-toolbar__pagination">
+              <span className={`admin-list-toolbar__refreshing${refreshing ? " admin-list-toolbar__refreshing--visible" : ""}`} aria-hidden={!refreshing}>
+                <LoaderCircle className="admin-list-toolbar__refreshing-icon" size={13} aria-hidden="true" />
+              </span>
+              <CompactPager hasPrev={hasPrev} hasNext={hasNext} onPrev={() => paginate(Math.max(0, offset - limit))} onNext={() => paginate(offset + limit)} />
             </div>
             <div className="admin-assets-actions">
+              <CatalogViewModeSwitch
+                label={t("environments.viewModeAriaLabel")}
+                value={viewMode}
+                onChange={(view) => catalog.navigate({ view })}
+                modes={[
+                  { value: "table", label: t("environments.tableView"), Icon: List },
+                  { value: "cards", label: t("environments.cardView"), Icon: LayoutGrid },
+                ]}
+              />
               <button
                 type="button"
                 className="admin-assets-button admin-assets-button--primary"
@@ -388,27 +418,19 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 <span className="admin-assets-button__label">{t("environments.newEnvironment")}</span>
               </button>
             </div>
-          </div>
+          </CatalogListToolbar>
+        )}
 
-          <div className="admin-assets-filters" aria-label={t("environments.filtersAriaLabel")}>
-            <div className="admin-assets-filters__header">
-              <span><Filter size={14} /> {t("products.filtersHeading")}</span>
-              <strong>{t("products.activeFiltersCount", { count: activeFilterCount })}</strong>
-              <button
-                type="button"
-                className="admin-assets-filters__clear"
-                disabled={activeFilterCount === 0}
-                onClick={clearFilters}
-              >
-                {t("products.clearFilters")}
-              </button>
-            </div>
-            <div className="admin-assets-filters__grid">
+        filters={filtersOpen ? (
+          <CatalogFilterRow id="environment-filters" label={t("products.filtersHeading")} activeCount={activeFilterCount} onClear={clearFilters} clearLabel={t("products.clearFilters")}>
               <FilterSelect label={t("environments.filterDefaultLabel")} value={defaultStateFilter} options={filterOptions.defaultState} onChange={(value) => updateFilter("defaultState", value)} />
-            </div>
-          </div>
+              <FilterSelect label={t("environments.filterStatusLabel")} value={statusFilter} options={filterOptions.status} onChange={(value) => updateFilter("status", value)} />
+          </CatalogFilterRow>
+        ) : null}
+      >
+        <div className="admin-list-results admin-environments-results">
 
-          {items.length === 0 && total === 0 && (
+          {!initialLoading && !error && !actionError && items.length === 0 && total === 0 && !q && activeFilterCount === 0 && (
             <EmptyState
               icon={Globe2}
               title={t("environments.emptyNoEnvironments")}
@@ -420,8 +442,14 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
               }
             />
           )}
-          {items.length > 0 && (
-            <DataTable tableClassName="admin-assets-table admin-environments-table">
+          {!initialLoading && !error && !actionError && items.length === 0 && total === 0 && (q || activeFilterCount > 0) && (
+            <p className="admin-catalog-empty-match">{t("environments.emptyNoMatch")}</p>
+          )}
+          {(initialLoading || items.length > 0) && (viewMode === "cards" ? (
+            initialLoading ? <EnvironmentCardGridSkeleton /> :
+            <EnvironmentCardGrid items={items} t={t} archivingId={archivingId} onEdit={openEditor} onArchive={setArchiveTarget} />
+          ) : (
+            <CatalogTableFrame tableClassName="admin-assets-table admin-environments-table">
               <thead>
                 <tr>
                   <th>{t("environments.colPreview")}</th>
@@ -434,7 +462,7 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                 </tr>
               </thead>
               <tbody>
-                {items.map((environment) => (
+                {initialLoading ? <CatalogTableLoadingRows columns={7} /> : items.map((environment) => (
                   <tr key={environment.id} className="admin-assets-row">
                     <td className="admin-assets-image-cell">
                       <EnvironmentPreview environment={environment} />
@@ -495,20 +523,89 @@ export function EnvironmentListPage({ adminApiKey, onNavigate, search }) {
                   </tr>
                 ))}
               </tbody>
-            </DataTable>
-          )}
+            </CatalogTableFrame>
+          ))}
           {items.length > 0 && (
-            <Pagination
-              page={Math.floor(offset / ENVIRONMENT_PAGE_SIZE)}
-              pageCount={Math.max(1, Math.ceil(total / ENVIRONMENT_PAGE_SIZE))}
-              total={total}
-              pageSize={ENVIRONMENT_PAGE_SIZE}
-              goTo={(nextPage) => paginate(nextPage * ENVIRONMENT_PAGE_SIZE)}
-            />
+            <div className="admin-catalog-bottom-pager"><CompactPager hasPrev={hasPrev} hasNext={hasNext} onPrev={() => paginate(Math.max(0, offset - limit))} onNext={() => paginate(offset + limit)} /></div>
           )}
-        </>
-      )}
+        </div>
+      </AdminListWorkspace>
     </section>
+  );
+}
+
+function EnvironmentCardGrid({ items, t, archivingId, onEdit, onArchive }) {
+  return (
+    <div className="admin-list-card-grid admin-environments-card-grid" role="list" aria-label={t("environments.cardsAriaLabel")}>
+      {items.map((environment) => (
+        <div key={environment.id} className="admin-environment-card-grid__item" role="listitem">
+          <article className="admin-list-card admin-environment-card">
+            <div className="admin-list-card__preview"><EnvironmentPreview environment={environment} /></div>
+            <div className="admin-list-card__content">
+              <div className="admin-list-card__header">
+              <div>
+                  <h2 className="admin-environment-card__title">{environment.name}</h2>
+                  <code className="admin-environment-card__id" title={environment.id}>{environment.id}</code>
+                </div>
+                <div className="admin-environment-card__status">
+                  <StatusBadge status={environment.status ?? "PUBLIC"} />
+                  {environment.isDefault && <span className="admin-badge badge--ready">{t("environments.defaultBadge")}</span>}
+                </div>
+              </div>
+              <dl className="admin-list-card__details admin-environment-card__details">
+                <div>
+                  <dt>{t("environments.colHdrSource")}</dt>
+                  <dd><code title={environment.hdrAsset?.key ?? environment.hdrUrl}>{environment.hdrAsset?.key ?? environment.hdrUrl}</code></dd>
+                </div>
+                <div>
+                  <dt>{t("environments.colLighting")}</dt>
+                  <dd>{formatLightingSummary(environment).map((item) => `${item.label}: ${item.value}`).join(" · ")}</dd>
+                </div>
+              </dl>
+              <EnvironmentWarningState environment={environment} />
+            </div>
+            <footer className="admin-list-card__actions">
+              <div className="admin-row-actions admin-row-actions--icon">
+                <button type="button" className="admin-assets-button" onClick={() => onEdit(environment.id)}>
+                  <Pencil size={14} aria-hidden="true" /><span>{t("environments.editEnvironment")}</span>
+                </button>
+                <ActionMenu items={[{
+                  key: "archive",
+                  label: archiveButtonLabel(t, environment, archivingId),
+                  icon: Archive,
+                  danger: true,
+                  disabled: environment.isDefault || environment.status === "ARCHIVED" || archivingId === environment.id,
+                  onSelect: () => onArchive(environment),
+                }]} />
+              </div>
+            </footer>
+          </article>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EnvironmentCardGridSkeleton() {
+  return (
+    <div className="admin-list-card-grid admin-environments-card-grid" aria-busy="true" aria-label="Loading environments">
+      {Array.from({ length: 6 }, (_, index) => (
+        <article className="admin-list-card admin-list-card--loading" key={index} aria-hidden="true">
+          <span className="admin-list-card__loading-preview skeleton" />
+          <div className="admin-list-card__content">
+            <div className="admin-list-card__header">
+              <span className="admin-environment-card__loading-title skeleton" />
+              <span className="admin-environment-card__loading-status skeleton" />
+            </div>
+            <div className="admin-list-card__details">
+              <span className="admin-environment-card__loading-detail skeleton" />
+              <span className="admin-environment-card__loading-detail skeleton" />
+            </div>
+          </div>
+          <span className="admin-environment-card__loading-action skeleton" />
+        </article>
+      ))}
+    </div>
   );
 }
 
@@ -746,7 +843,7 @@ function FilterSelect({ label, value, options, onChange, className = "admin-asse
   return (
     <label className={className}>
       <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
+      <select className="admin-select" value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>{option.label}</option>
         ))}
@@ -758,17 +855,23 @@ function FilterSelect({ label, value, options, onChange, className = "admin-asse
 
 function EnvironmentPreview({ environment, large = false }) {
   const { t } = useTranslation("admin");
-  const url = environment?.hdrAsset?.previewImage?.publicUrl ?? null;
+  const [imageFailed, setImageFailed] = useState(false);
+  const url = environment?.visual?.url ?? environment?.hdrAsset?.previewImage?.publicUrl ?? null;
   const ready = environment?.hdrReady === true || Boolean(url);
   const tone = ready ? "ready" : getEnvironmentWarnings(environment).length > 0 ? "error" : "empty";
   return (
     <div className={`admin-assets-preview admin-assets-preview--${tone}${large ? " admin-assets-preview--large" : ""}`}>
       {url ? (
-        <img className="admin-assets-image-thumb" src={url} alt="" loading="lazy" />
+        <>
+          {!imageFailed ? <img className="admin-assets-image-thumb" src={url} alt="" loading="lazy" onError={() => setImageFailed(true)} /> : null}
+          {!imageFailed ? <VisualProvenanceBadge visual={environment.visual} /> : null}
+          {imageFailed ? <div className="admin-assets-preview__empty" role="status"><TriangleAlert size={16} /><VisualProvenanceBadge visual={{ status: "FAILED" }} compact={false} /></div> : null}
+        </>
       ) : (
         <div className="admin-assets-preview__empty" role="status" aria-label={ready ? t("environments.hdrReadyAriaLabel") : t("environments.noHdrPreviewAriaLabel")}>
-          {tone === "error" ? <TriangleAlert size={16} /> : <Filter size={16} />}
+          {environment?.visual?.status === "PENDING" || environment?.visual?.status === "PROCESSING" ? <LoaderCircle className="admin-visual-provenance__spinner" size={16} /> : tone === "error" ? <TriangleAlert size={16} /> : <Filter size={16} />}
           <span>{ready ? t("environments.hdrBadge") : t("environments.noImageBadge")}</span>
+          <VisualProvenanceBadge visual={environment.visual} compact={false} />
         </div>
       )}
     </div>

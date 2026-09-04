@@ -6,7 +6,7 @@ import { resolvePlacementRoleState } from "../../showroom-v2/placementRole";
 import { normalizeNavigationConfig } from "../../showroom-v2/waypointNavigation";
 import { getMovementBounds } from "../../showroom-v2/roomGeometry";
 import { formatVectorSummary, MIN_PLACEMENT_SCALE, vec3OrDefault } from "../showroomEditorHelpers";
-import { Field, InspectorSection, LockedTransformSummary, VectorField } from "./InspectorFields";
+import { Field, InspectorSection, LockedTransformSummary, PanelNotice, VectorField } from "./InspectorFields";
 import { ShowroomInspector } from "./ShowroomInspector";
 import { LightInspector } from "./LightInspector";
 import { WaypointInspector } from "./WaypointInspector";
@@ -31,9 +31,7 @@ export const Inspector = memo(function Inspector({
   productsLoading,
   checklist,
   checklistLoading,
-  environments = [],
   onConfig,
-  onEnvironment,
   onRoom,
   onUpdateCeilingLight,
   onRemoveCeilingLight,
@@ -49,20 +47,25 @@ export const Inspector = memo(function Inspector({
   getWaypointReferences,
   onSelectWaypoint,
   onPreviewFromWaypoint,
-  onSetWaypointFacingFromCamera,
   onUnlockPlacement,
   onPlaceOnFloor,
   onCreateProduct,
+  onChecklistIssue,
   onRefreshProducts,
   canPlaceOnFloor,
   canAimLightAtSelectedProduct,
   autoBounds,
+  showroomId,
+  adminApiKey,
+  draftVersion,
+  isDirty,
+  onRestoreDraftRevision,
 }) {
   const { t } = useTranslation("showroomEditor");
   const [openSections, setOpenSections] = useState({
     identity: true,
     product: true,
-    transform: true,
+    transform: false,
   });
 
   function toggleSection(id) {
@@ -77,8 +80,6 @@ export const Inspector = memo(function Inspector({
   const isImagePlacement = placementRole.isImagePlacement;
   const roleSummary = t(`inspector.role.${placementRole.summaryKey}`);
   const navigation = normalizeNavigationConfig(config.roomConfig?.navigation);
-  const environmentConfig = config.environmentConfig ?? {};
-  const selectedEnvironment = environments.find((environment) => environment.id === environmentConfig.id) ?? null;
   const movementBounds = getMovementBounds(config.spaceType, config.roomConfig, true);
   const lightOutsideBounds = Boolean(
     light
@@ -90,9 +91,6 @@ export const Inspector = memo(function Inspector({
       || light.position[2] > movementBounds.maxZ
     )
   );
-  const environmentSummary = environmentConfig.id
-    ? selectedEnvironment?.name ?? t("inspector.environmentMissing", { name: environmentConfig.name ?? environmentConfig.id })
-    : t("inspector.noHdr");
   if (light) {
     return (
       <div className="v2-panel">
@@ -120,14 +118,15 @@ export const Inspector = memo(function Inspector({
           checklist={checklist}
           checklistLoading={checklistLoading}
           config={config}
-          environmentConfig={environmentConfig}
-          environmentSummary={environmentSummary}
-          environments={environments}
           onConfig={onConfig}
-          onEnvironment={onEnvironment}
+          onChecklistIssue={onChecklistIssue}
           onRoom={onRoom}
           roomSummary={roomSummary}
-          selectedEnvironment={selectedEnvironment}
+          showroomId={showroomId}
+          adminApiKey={adminApiKey}
+          draftVersion={draftVersion}
+          isDirty={isDirty}
+          onRestoreDraftRevision={onRestoreDraftRevision}
         />
       </div>
     );
@@ -146,7 +145,6 @@ export const Inspector = memo(function Inspector({
           onDisconnect={onDisconnectWaypoints}
           onPreview={onPreviewFromWaypoint}
           onRemove={onRemoveWaypoint}
-          onSetFacingFromCamera={onSetWaypointFacingFromCamera}
           onSelect={onSelectWaypoint}
           onSetEntry={onSetEntryWaypoint}
           onUpdate={onWaypoint}
@@ -158,6 +156,7 @@ export const Inspector = memo(function Inspector({
             id="identity"
             title={t("inspector.identityAndRole")}
             summary={roleSummary}
+            summaryLabel={t("inspector.placementRole")}
             open={openSections.identity}
             onToggle={toggleSection}
           >
@@ -196,6 +195,8 @@ export const Inspector = memo(function Inspector({
               id="product"
               title={t("inspector.productLink")}
               summary={placement.linkedProductId ? t("inspector.linked") : t("inspector.noProductLinked")}
+              summaryLabel={t("inspector.status")}
+              summaryKind="status"
               tone={placement.linkedProductId ? "success" : "warning"}
               open={openSections.product}
               onToggle={toggleSection}
@@ -222,12 +223,12 @@ export const Inspector = memo(function Inspector({
                 </button>
               </div>
               {linkedProducts.length === 0 && (
-                <div className="v2-panel-msg">
+                <PanelNotice tone="info">
                   <p>{t("inspector.noPublishedProductUsesModel")}</p>
                   <button type="button" className="v2-toolbar-btn" disabled={placementLocked} onClick={onCreateProduct}>
                     <Plus size={13} /> {t("inspector.createProductFromAsset")}
                   </button>
-                </div>
+                </PanelNotice>
               )}
             </InspectorSection>
           )}
@@ -237,7 +238,8 @@ export const Inspector = memo(function Inspector({
             <InspectorSection
               id="transform"
               title={t("inspector.transform")}
-              summary={t("inspector.posSummary", { position: formatVectorSummary(placement.position) })}
+              summary={formatVectorSummary(placement.position)}
+              summaryLabel={t("inspector.position")}
               open={openSections.transform}
               onToggle={toggleSection}
             >
@@ -273,6 +275,7 @@ export const Inspector = memo(function Inspector({
               id="bounds"
               title={t("inspector.boundingBox")}
               summary={placement.overrides?.boundsOverride ? t("inspector.custom") : t("inspector.auto")}
+              summaryLabel={t("inspector.mode")}
               open={openSections.bounds}
               onToggle={toggleSection}
             >

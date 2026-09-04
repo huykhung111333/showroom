@@ -76,17 +76,6 @@ test("avatar presign persists capability expiry from signing completion", async 
   let current = new Date("2026-08-04T00:00:00.000Z");
   let row;
   const client = {
-    assetCleanupOperation: { findFirst: async () => null },
-    assetPresignLease: {
-      create: async () => {},
-      updateMany: async () => ({ count: 1 }),
-    },
-    $transaction: async (callback) => callback({
-      $executeRaw: async () => {},
-      assetCleanupOperation: client.assetCleanupOperation,
-      assetPresignLease: client.assetPresignLease,
-      profileAvatarUpload: client.profileAvatarUpload,
-    }),
     profileAvatarUpload: {
       create: async ({ data }) => { row = { ...data, state: "PENDING", capabilityExpiresAt: null }; },
       updateMany: async ({ where, data }) => {

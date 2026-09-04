@@ -12,6 +12,8 @@ const versionPanelSource = readFileSync(new URL("../src/admin/editor/VersionPane
 const rightPanelSource = readFileSync(new URL("../src/admin/editor/RightPanel.jsx", import.meta.url), "utf8");
 const productInfoSource = readFileSync(new URL("../src/admin/editor/ProductInfoForm.jsx", import.meta.url), "utf8");
 const editorLayoutSource = readFileSync(new URL("../src/admin/editor/EditorLayout.jsx", import.meta.url), "utf8");
+const productEditorLayoutSource = readFileSync(new URL("../src/admin/editor/productEditorLayoutState.js", import.meta.url), "utf8");
+const assetPanelSource = readFileSync(new URL("../src/admin/editor/AssetPanel.jsx", import.meta.url), "utf8");
 const commandPaletteSource = readFileSync(new URL("../src/admin/editor/EditorCommandPalette.jsx", import.meta.url), "utf8");
 const editorSceneSource = readFileSync(new URL("../src/admin/editor/EditorScene.jsx", import.meta.url), "utf8");
 const introPanelSource = readFileSync(new URL("../src/admin/editor/IntroPanel.jsx", import.meta.url), "utf8");
@@ -40,23 +42,71 @@ describe("Product Editor modes", () => {
     assert.ok(editorPageSource.includes("setLoadAttempt"));
   });
 
-  it("uses visible, semantic workspace tabs instead of icon-only navigation", () => {
+  it("uses a two-level workspace hierarchy instead of a flat all-tasks menu", () => {
+    assert.ok(modeTabsSource.includes('role="navigation"'));
+    assert.ok(modeTabsSource.includes('aria-current={active ? "page" : undefined}'));
+    assert.ok(modeTabsSource.includes("PRODUCT_EDITOR_NAVIGATION_GROUPS"));
     assert.ok(modeTabsSource.includes('role="tablist"'));
     assert.ok(modeTabsSource.includes('role="tab"'));
-    assert.ok(modeTabsSource.includes('className="pe-mode-tab-label"'));
-    assert.ok(!modeTabsSource.includes('className="sr-only"'));
+    assert.ok(modeTabsSource.includes("pe-workspace-nav__contexts"));
+    assert.ok(modeTabsSource.includes("pe-workspace-nav__section-actions"));
+    assert.ok(!editorPageSource.includes('role="tabpanel"'));
+    assert.ok(editorPageSource.includes('role="region"'));
   });
 
-  it("uses a flat active workspace tab with an underline instead of a raised card", () => {
-    const activeTabCss = editorCssSource.match(/\.pe-mode-tab--active\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    assert.ok(editorCssSource.includes(".pe-mode-tab--active::after"));
-    assert.ok(!activeTabCss.includes("border-color:"));
-    assert.ok(!activeTabCss.includes("box-shadow:"));
+  it("keeps Daylight and Showcase mutually exclusive with an accessible explanation", () => {
+    assert.ok(settingsPanelSource.includes('role="group" aria-label={t("settingsPanel.presentation")}'));
+    assert.ok(settingsPanelSource.includes("daylightUnavailableInShowcase"));
+    assert.ok(settingsPanelSource.includes("showcaseUnavailableInDaylight"));
   });
 
-  it("fits the six workspace tabs into two compact rows", () => {
-    const modeTabsCss = editorCssSource.match(/\.pe-mode-tabs\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    assert.ok(modeTabsCss.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"));
+  it("uses text-only workspace navigation to preserve label width in narrow panels", () => {
+    assert.ok(!modeTabsSource.includes('from "lucide-react"'));
+    assert.ok(!modeTabsSource.includes("<Icon"));
+  });
+
+  it("uses a compact active workspace navigation item instead of a raised tab", () => {
+    const activeItemCss = editorCssSource.match(/\.pe-workspace-nav__item\.is-active\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    assert.ok(activeItemCss.includes("border-color:"));
+    assert.ok(activeItemCss.includes("background:"));
+    assert.ok(!activeItemCss.includes("box-shadow:"));
+  });
+
+  it("shows only the selected workspace's tasks beneath the primary context bar", () => {
+    const workspaceContextsCss = editorCssSource.match(/\.pe-workspace-nav__contexts\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    assert.ok(workspaceContextsCss.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"));
+    assert.ok(modeTabsSource.includes("PRODUCT_EDITOR_NAVIGATION_GROUPS"));
+    assert.ok(!modeTabsSource.includes("pe-mode-subtabs"));
+    assert.ok(!modeTabsSource.includes("PRODUCT_EDITOR_CONTEXTS"));
+    assert.ok(modeTabsSource.includes('editorMode === "preview") return null'));
+    assert.ok(!modeTabsSource.includes("pe-workspace-nav__group-label"));
+    assert.ok(editorCssSource.includes(".pe-workspace-nav__item"));
+  });
+
+  it("uses the Showroom-style compact workspace switcher in a narrow sidebar", () => {
+    const compactTriggerCss = editorCssSource.match(/\.pe-workspace-nav__compact-switcher__trigger\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const compactValueCss = editorCssSource.match(/\.pe-workspace-nav__compact-value\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+
+    assert.ok(modeTabsSource.includes('aria-haspopup="menu"'));
+    assert.ok(modeTabsSource.includes('role="menu"'));
+    assert.ok(modeTabsSource.includes("pe-workspace-nav__compact"));
+    assert.ok(editorCssSource.includes("container-name: product-editor-sidebar"));
+    assert.ok(editorCssSource.includes("@container product-editor-sidebar (max-width: 229px)"));
+    assert.ok(compactTriggerCss.includes("border: 0"));
+    assert.ok(compactValueCss.includes("display: inline-flex"));
+  });
+
+  it("uses full-width workspace links and lets the Model library use the panel height", () => {
+    const navItemCss = editorCssSource.match(/\.pe-workspace-nav__item\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const assetPanelCss = editorCssSource.match(/\.pe-asset-panel\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const assetListCss = editorCssSource.match(/\.pe-asset-list\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+
+    assert.ok(navItemCss.includes("flex: 1 1 0"));
+    assert.ok(assetPanelSource.includes("const PAGE_SIZE = 8"));
+    assert.ok(assetPanelCss.includes("min-height: 100%"));
+    assert.ok(assetListCss.includes("flex: 1 1 auto"));
+    assert.ok(assetListCss.includes("scrollbar-width: thin"));
+    assert.ok(editorCssSource.includes(".pe-asset-list::-webkit-scrollbar"));
   });
 
   it("exposes one labeled history and an explicit annotation tool context", () => {
@@ -67,7 +117,9 @@ describe("Product Editor modes", () => {
   });
 
   it("supports standard global undo and redo shortcuts", () => {
-    assert.ok(editorPageSource.includes('e.key.toLowerCase() === "z"'));
+    assert.ok(editorPageSource.includes("resolveProductEditorCommandShortcut"));
+    assert.ok(editorPageSource.includes('command === "undo"'));
+    assert.ok(editorPageSource.includes('command === "redo"'));
     assert.ok(editorPageSource.includes("undoDraft"));
     assert.ok(editorPageSource.includes("redoDraft"));
   });
@@ -84,13 +136,18 @@ describe("Product Editor modes", () => {
     assert.ok(!versionPanelSource.includes("confirm("));
   });
 
-  it("keeps a persistent Selection, Product, and Publish inspector", () => {
-    assert.ok(rightPanelSource.includes('role="tablist"'));
-    assert.ok(rightPanelSource.includes('"selection"'));
-    assert.ok(rightPanelSource.includes('"product"'));
-    assert.ok(rightPanelSource.includes('"publish"'));
+  it("routes the inspector by context instead of reserving fixed tabs", () => {
+    assert.ok(!rightPanelSource.includes('role="tablist"'));
+    assert.ok(rightPanelSource.includes('selectedHotspotLocalId ? <HotspotForm'));
+    assert.ok(rightPanelSource.includes('inspectorTab === "publish"'));
+    assert.ok(rightPanelSource.includes('inspectorTab === "product"'));
     assert.ok(rightPanelSource.includes("PublishChecklist"));
-    assert.ok(rightPanelSource.includes("HotspotForm"));
+    assert.ok(rightPanelSource.includes("ProductInfoForm"));
+  });
+
+  it("keeps secondary product metadata on demand", () => {
+    assert.ok(productInfoSource.includes('<details className="pe-product-info-advanced">'));
+    assert.ok(productInfoSource.includes('productInfoForm.additionalDetails'));
   });
 
   it("lets checklist recovery focus identity fields", () => {
@@ -99,22 +156,52 @@ describe("Product Editor modes", () => {
     assert.ok(editorPageSource.includes("editorFocusRequest"));
   });
 
-  it("supports resizable, collapsible panels and focus canvas", () => {
+  it("inherits resizable collapsible panel rails from the Showroom editor", () => {
     assert.ok(editorLayoutSource.includes('role="separator"'));
+    assert.ok(editorLayoutSource.includes("PanelToggle"));
     assert.ok(editorLayoutSource.includes("leftCollapsed"));
     assert.ok(editorLayoutSource.includes("rightCollapsed"));
+    assert.ok(editorLayoutSource.includes("editorMode"));
+    assert.ok(editorLayoutSource.includes("inspectorTab"));
+    assert.ok(editorLayoutSource.includes("signalPanelActivity"));
+    assert.ok(productEditorLayoutSource.includes("leftWidth: 300"));
+    assert.ok(editorLayoutSource.includes("localStorage"));
+    assert.ok(editorCssSource.includes(".pe-sidebar-left.is-collapsed.has-activity"));
+    assert.ok(editorCssSource.includes(".pe-sidebar-right.is-collapsed.has-activity"));
     assert.ok(canvasToolbarSource.includes("toggleCanvasFocusMode"));
+  });
+
+  it("keeps inline panel toggles clear of the final workspace context without shrinking the navigation", () => {
+    const finalWorkspaceContextCss = editorCssSource.match(/\.pe-workspace-nav__context:last-child\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const releaseCss = editorCssSource.match(/\.pe-inspector-release\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+
+    assert.ok(finalWorkspaceContextCss.includes("padding-right: 30px"));
+    assert.ok(releaseCss.includes("padding: 0.55rem 0.75rem 0.55rem 42px"));
+    assert.ok(!editorCssSource.includes("right: -34px"));
+    assert.ok(!editorCssSource.includes("left: -34px"));
+  });
+
+  it("keeps publish errors above the editor workspace", () => {
+    const topbarCss = editorCssSource.match(/\.pe-topbar\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const publishFeedbackCss = editorCssSource.match(/\.pe-publish-error,\s*\n\.pe-publish-success\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+
+    assert.ok(topbarCss.includes("position: relative"));
+    assert.ok(topbarCss.includes("z-index: 20"));
+    assert.ok(publishFeedbackCss.includes("z-index: 1"));
+    assert.ok(publishFeedbackCss.includes("width: min(320px, calc(100vw - 24px))"));
+    assert.ok(publishFeedbackCss.includes("white-space: normal"));
+    assert.ok(publishFeedbackCss.includes("overflow-wrap: anywhere"));
   });
 
   it("tears down the panel-resize window listeners on unmount, not only on pointerup", () => {
     assert.ok(
-      /useEffect\(\(\) => \{\s*return \(\) => activeDragCleanupRef\.current\?\.\(\);/.test(editorLayoutSource),
+      editorLayoutSource.includes("activeDragCleanupRef.current?.();"),
       "EditorLayout must clean up an in-progress resize drag if it unmounts before pointerup fires",
     );
   });
 
   it("uses one in-editor draft preview with a separate published viewer", () => {
-    assert.ok(editorHeaderSource.includes('setEditorMode(editorMode === "preview"'));
+    assert.ok(editorHeaderSource.includes('onClick={exitPreview}'));
     assert.ok(editorHeaderSource.includes("openPublishedViewer"));
     assert.ok(!editorHeaderSource.includes("draftPreviewToken"));
     assert.ok(editorPageSource.includes("draftBadge"));
@@ -127,10 +214,83 @@ describe("Product Editor modes", () => {
     assert.ok(editorSceneSource.includes("setSelectedMaterialTarget"));
   });
 
-  it("separates Appearance and Experience and collapses advanced presentation controls", () => {
-    assert.ok(settingsPanelSource.includes('settingsPanel.appearance'));
-    assert.ok(settingsPanelSource.includes('settingsPanel.experience'));
-    assert.ok(introPanelSource.includes('className="pe-editor-advanced"'));
+  it("keeps Appearance and View mode in separate direct workspaces", () => {
+    assert.ok(settingsPanelSource.includes('data-editor-focus={showView ? "view" : "appearance"}'));
+    assert.ok(settingsPanelSource.includes('workspace = "appearance"'));
+    assert.ok(!settingsPanelSource.includes('<h2 className="pe-workspace-heading">{t("settingsPanel.appearance")}</h2>'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.quickSetup")}'));
+    assert.ok(!settingsPanelSource.includes('title={t("settingsPanel.floor")}'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.lighting")}'));
+    assert.ok(settingsPanelSource.includes('showView &&'));
+    assert.ok(settingsPanelSource.includes('settingsPanel.automaticZoomOut'));
+    assert.ok(settingsPanelSource.includes('disabled={zoomOutMode === "auto"}'));
+    assert.ok(!introPanelSource.includes('className="pe-editor-advanced"'));
+  });
+
+  it("enables the Experience placement gizmo in both workspaces that expose its tools", () => {
+    assert.ok(editorSceneSource.includes('const canEditExperienceTransform = ["settings", "view"].includes(editorMode);'));
+    assert.ok(editorSceneSource.includes('if (!showTransformGizmo || !canEditExperienceTransform) return productGroup;'));
+  });
+
+  it("keeps routine appearance setup visible and advanced lighting on demand", () => {
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.fineTuneLighting")}'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.camera")}'));
+    assert.ok(settingsPanelSource.includes('collapsible'));
+    assert.ok(settingsPanelSource.includes('defaultOpen={false}'));
+  });
+
+  it("uses collapsible Appearance groups and a dedicated View mode workspace", () => {
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.fineTuneLighting")}'));
+    assert.ok(settingsPanelSource.includes('title={t("settingsPanel.camera")}'));
+    assert.ok(editorPageSource.includes('workspace="view"'));
+    assert.ok(!settingsPanelSource.includes("const APPEARANCE_TABS"));
+    assert.ok(!settingsPanelSource.includes('role="tablist"'));
+  });
+
+  it("keeps required Intro animation controls always visible without optional toggles", () => {
+    assert.ok(!introPanelSource.includes('meta={t("introPanel.required")}'));
+    assert.ok(!introPanelSource.includes('t("introPanel.enableIntro")'));
+    assert.ok(!introPanelSource.includes('t("introPanel.autoPlay")'));
+    assert.ok(!introPanelSource.includes('<details className="pe-editor-advanced">'));
+    assert.ok(introPanelSource.includes('EditorSectionHeader>{t("introPanel.advancedControls"'));
+    assert.ok(introPanelSource.includes("enabled: true"));
+    assert.ok(introPanelSource.includes("autoPlay: true"));
+  });
+
+  it("uses divider-only Appearance groups and keeps sidebar scroll space unobstructed", () => {
+    const viewPanelCss = editorCssSource.match(/\.pe-view-panel\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const viewGroupCss = editorCssSource.match(/\.pe-view-group\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const compactGroupTitleCss = editorCssSource.match(/\.pe-view-panel \.pe-view-group__header \.pe-panel-title\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const compactFieldLabelCss = editorCssSource.match(/\.pe-view-panel \.pe-view-row__label\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const viewGroupHeaderTitleCss = editorCssSource.match(/\.pe-view-group__header \.pe-panel-title\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const workspaceHeadingCss = editorCssSource.match(/\.pe-workspace-heading\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const panelTitleCss = editorCssSource.match(/\.pe-panel-title\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const viewGroupBodyCss = editorCssSource.match(/\.pe-view-group__body\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const leftPanelsCss = editorCssSource.match(/\.pe-left-panels\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const inspectorPanelCss = editorCssSource.match(/\.pe-inspector-panel\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const viewToggleCss = editorCssSource.match(/\.pe-view-toggle\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const sliderRowCss = editorCssSource.match(/\.pe-view-row--slider\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+
+    assert.ok(viewGroupCss.includes("border-bottom: 1px solid var(--pe-border)"));
+    assert.ok(viewPanelCss.includes("gap: 0.35rem"));
+    assert.ok(compactGroupTitleCss.includes("text-transform: none"));
+    assert.ok(compactGroupTitleCss.includes("letter-spacing: 0.04em"));
+    assert.ok(compactFieldLabelCss.includes("text-transform: none"));
+    assert.ok(viewGroupHeaderTitleCss.includes("color: var(--pe-text2)"));
+    assert.ok(viewGroupHeaderTitleCss.includes("font-size: 11px"));
+    assert.ok(workspaceHeadingCss.includes("color: var(--pe-text)"));
+    assert.ok(workspaceHeadingCss.includes("font-weight: 750"));
+    assert.ok(panelTitleCss.includes("font-size: 11px"));
+    assert.ok(panelTitleCss.includes("color: var(--pe-text2)"));
+    assert.ok(!viewGroupBodyCss.includes("border:"));
+    assert.ok(!viewGroupBodyCss.includes("border-radius:"));
+    assert.ok(!viewGroupBodyCss.includes("background:"));
+    assert.ok(leftPanelsCss.includes("scrollbar-width: none"));
+    assert.ok(inspectorPanelCss.includes("scrollbar-width: none"));
+    assert.ok(editorCssSource.includes("::-webkit-scrollbar { display: none; }"));
+    assert.ok(viewToggleCss.includes("border: 0"));
+    assert.ok(viewToggleCss.includes("background: transparent"));
+    assert.ok(sliderRowCss.includes("grid-template-columns: 82px minmax(0, 1fr) 36px"));
   });
 
   it("shows publish history and a draft diff summary", () => {

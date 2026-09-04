@@ -10,6 +10,38 @@ export const WAYPOINT_MARKER_SHAPES = Object.freeze({
   DIAMOND: "diamond",
 });
 
+// Marker presentation stays showroom-wide. Presets make the common operating
+// choices legible while the advanced controls remain available for art direction.
+export const MARKER_APPEARANCE_PRESETS = Object.freeze({
+  SUBTLE: Object.freeze({
+    markerShape: WAYPOINT_MARKER_SHAPES.RING,
+    markerColor: "#38bdf8",
+    markerScale: 0.9,
+    markerOpacity: 0.82,
+    markerGlowIntensity: 0,
+    markerPulseIntensity: 0,
+    markerLightIntensity: 0,
+  }),
+  STANDARD: Object.freeze({
+    markerShape: WAYPOINT_MARKER_SHAPES.ORB,
+    markerColor: "#38bdf8",
+    markerScale: 1,
+    markerOpacity: 0.9,
+    markerGlowIntensity: 0.45,
+    markerPulseIntensity: 0.08,
+    markerLightIntensity: 0,
+  }),
+  PROMINENT: Object.freeze({
+    markerShape: WAYPOINT_MARKER_SHAPES.DIAMOND,
+    markerColor: "#fbbf24",
+    markerScale: 1.2,
+    markerOpacity: 1,
+    markerGlowIntensity: 0.7,
+    markerPulseIntensity: 0.16,
+    markerLightIntensity: 0.3,
+  }),
+});
+
 export const DEFAULT_NAVIGATION_CONFIG = {
   mode: "free_roam",
   waypoints: [],
@@ -23,11 +55,7 @@ export const DEFAULT_NAVIGATION_CONFIG = {
   markerDistanceFadeRadius: 15,
   markerLabelsEnabled: true,
   markerOcclusionBehavior: "hide_when_occluded",
-  markerShape: WAYPOINT_MARKER_SHAPES.ORB,
-  markerColor: "#facc15",
-  // Relative multiplier on the marker's point light; 0 disables illumination
-  // of nearby geometry. Decorative glow remains shape-dependent.
-  markerLightIntensity: 1,
+  ...MARKER_APPEARANCE_PRESETS.STANDARD,
   introMode: "start_at_entry",
 };
 
@@ -39,15 +67,24 @@ export function setNavigationMode(navigation, mode) {
   return { ...normalizeNavigationConfig(navigation), mode };
 }
 
-export function createWaypoint({ position, facingYaw = 0, label = "", isEntry = false }) {
+export function createWaypoint({ position, facingYaw = 0, facingPitch = 0, label = "", isEntry = false }) {
   return {
     id: crypto.randomUUID(),
     position,
     facingYaw,
+    facingPitch: clampPitchDeg(facingPitch),
     label,
     isEntry,
     connectsTo: [],
   };
+}
+
+export function getMarkerAppearancePreset(navigation) {
+  const config = normalizeNavigationConfig(navigation);
+  for (const [presetId, appearance] of Object.entries(MARKER_APPEARANCE_PRESETS)) {
+    if (Object.entries(appearance).every(([key, value]) => config[key] === value)) return presetId.toLowerCase();
+  }
+  return null;
 }
 
 export function addWaypoint(navigation, partialWaypoint) {

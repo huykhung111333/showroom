@@ -45,6 +45,30 @@ enum AssetPreviewJobStatus {
   FAILED
 }
 
+enum AssetPreviewMode {
+  AUTO
+  MANUAL
+}
+
+enum ShowroomPreviewJobStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum AssetQualityTier {
+  BALANCED
+  CONSTRAINED
+}
+
+enum AssetDerivativeJobStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
 enum AssetValidationRunStatus {
   PENDING
   RUNNING
@@ -68,43 +92,12 @@ enum AssetUploadSessionStatus {
   EXPIRED
 }
 
-enum AssetCleanupOperationStatus {
-  PLANNED
-  RUNNING
-  FAILED
-  ROLLBACK_REQUIRED
-  COMPLETED
-  ROLLED_BACK
-}
-
-enum AssetCleanupCandidateType {
-  ASSET_ROW
-  FINAL_OBJECT
-  STAGING_OBJECT
-}
-
-enum AssetCleanupJournalEventType {
-  REGISTERED
-  PRECONDITIONS_VERIFIED
-  QUARANTINE_VERIFIED
-  STORAGE_DELETE_VERIFIED
-  DATABASE_DELETE_VERIFIED
-  FAILED
-  RESUME_REQUESTED
-  COMPLETED
-}
-
-enum AssetPresignLeaseOutcome {
-  ACTIVE
-  CAPABILITY_PERSISTED
-  UNKNOWN
-}
-
 enum AssetPreviewPurpose {
   PRIMARY_PREVIEW
 }
 
 enum AssetPurposeTag {
+  PRODUCT_EXPERIENCE_ROOM
   PRODUCT_GALLERY
   PRODUCT_THUMBNAIL
   SHOWROOM_GALLERY
@@ -244,6 +237,7 @@ model Asset {
   mimeType                   String?
   sizeBytes                  BigInt?
   checksum                   String?
+  contentSha256              String?
   metadata                   Json?
   validationErrors           Json?
   lastValidatedAt            DateTime?
@@ -261,6 +255,11 @@ model Asset {
   showroomPlacements         ShowroomPlacement[]     @relation("ShowroomPlacementAsset")
   previewSourceJobs          AssetPreviewJob[]       @relation("AssetPreviewSource")
   previewOutputJobs          AssetPreviewJob[]       @relation("AssetPreviewOutput")
+  showroomPreviewOutputJobs  ShowroomPreviewJob[]    @relation("ShowroomPreviewOutput")
+  derivativeSourceJobs       AssetDerivativeJob[]    @relation("AssetDerivativeSource")
+  selectedDerivativeJobs     AssetDerivativeJob[]    @relation("AssetDerivativeSelectedOutput")
+  derivativeJobId            String?
+  derivativeJob              AssetDerivativeJob?     @relation("AssetDerivativeArtifact", fields: [derivativeJobId], references: [id], onDelete: Restrict)
   releaseNoteImages          ReleaseNoteImage[]
   tags                       AssetTag[]
   usageRecords               AssetUsage[]
@@ -279,6 +278,7 @@ model Asset {
   @@index([organizationId])
   @@index([visibility])
   @@index([deletedAt])
+  @@index([derivativeJobId])
 }
 
 model AssetTag {
@@ -323,20 +323,70 @@ model AssetPreviewJob {
   sourceKind         AssetKind
   purpose            AssetPreviewPurpose   @default(PRIMARY_PREVIEW)
   status             AssetPreviewJobStatus @default(PENDING)
+  mode               AssetPreviewMode      @default(AUTO)
+  generation         Int                    @default(0)
+  sourceFingerprint  String?
+  rendererVersion    String                 @default("preview-v1")
+  renderProfile      Json                   @default("{}")
+  renderFingerprint  String?
+  activeAttemptToken String?                @unique
   outputImageAssetId String?
   outputImageAsset   Asset?                @relation("AssetPreviewOutput", fields: [outputImageAssetId], references: [id], onDelete: SetNull)
   attemptCount       Int                   @default(0)
   lastError          Json?
   requestedBy        String?
   requestedAt        DateTime              @default(now())
+  nextRetryAt        DateTime?
   startedAt          DateTime?
+  lastHeartbeatAt    DateTime?
   completedAt        DateTime?
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
   @@unique([sourceAssetId, purpose])
-  @@index([status, requestedAt])
+  @@index([status, nextRetryAt, requestedAt])
+  @@index([sourceAssetId, mode, generation])
+  @@index([renderFingerprint])
   @@index([outputImageAssetId])
+}
+
+model PreviewWorkerHeartbeat {
+  workerKind      String   @id
+  instanceId      String
+  rendererVersion String
+  lastSeenAt      DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AssetDerivativeJob {
+  id                         String                   @id @default(cuid())
+  sourceAssetId              String
+  sourceAsset                Asset                    @relation("AssetDerivativeSource", fields: [sourceAssetId], references: [id], onDelete: Restrict)
+  selectedOutputModelAssetId String?                  @unique
+  selectedOutputModelAsset   Asset?                   @relation("AssetDerivativeSelectedOutput", fields: [selectedOutputModelAssetId], references: [id], onDelete: SetNull)
+  artifacts                  Asset[]                  @relation("AssetDerivativeArtifact")
+  tier                       AssetQualityTier
+  recipeVersion              Int
+  sourceFingerprint          String
+  status                     AssetDerivativeJobStatus @default(PENDING)
+  attemptCount               Int                      @default(0)
+  maxAttempts                Int                      @default(3)
+  claimToken                 String?                  @unique
+  leaseExpiresAt             DateTime?
+  lastHeartbeatAt            DateTime?
+  nextAttemptAt              DateTime                 @default(now())
+  lastError                  Json?
+  requestedBy                String?
+  requestedAt                DateTime                 @default(now())
+  startedAt                  DateTime?
+  completedAt                DateTime?
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+
+  @@unique([sourceAssetId, tier, recipeVersion, sourceFingerprint])
+  @@index([status, nextAttemptAt, requestedAt])
+  @@index([sourceAssetId, tier, status])
 }
 
 model AssetValidationRun {
@@ -432,95 +482,6 @@ model AssetUploadCapability {
   @@index([expiresAt])
 }
 
-model AssetCleanupOperation {
-  id                String                      @id @default(uuid())
-  manifestId        String                      @unique
-  manifestDigest    String
-  inventoryDigest   String
-  targetEnvironment String
-  executionMode     String
-  maxCleanupUnits   Int
-  approverIdentity  String
-  executorIdentity  String
-  executableDigest  String
-  candidateSetDigest String
-  backendRevision   String
-  backendDeploymentEpoch String
-  databaseFingerprint String
-  approvalValidUntil DateTime
-  status            AssetCleanupOperationStatus @default(PLANNED)
-  startedAt         DateTime?
-  completedAt       DateTime?
-  createdAt         DateTime                    @default(now())
-  updatedAt         DateTime                    @updatedAt
-  journalEvents     AssetCleanupJournalEvent[]
-  candidates        AssetCleanupCandidate[]
-
-  @@index([status, createdAt])
-}
-
-model AssetCleanupCandidate {
-  id                String                    @id @default(uuid())
-  operationId       String
-  operation         AssetCleanupOperation     @relation(fields: [operationId], references: [id], onDelete: Restrict)
-  candidateType     AssetCleanupCandidateType
-  candidateIdentity String
-  cleanupUnitIdentity String
-  createdAt         DateTime                  @default(now())
-
-  @@unique([operationId, candidateType, candidateIdentity])
-  @@index([candidateType, candidateIdentity])
-}
-
-model AssetCleanupJournalEvent {
-  id                String                       @id @default(uuid())
-  eventId           String                       @unique
-  sequence          BigInt                       @unique @default(autoincrement())
-  operationId       String
-  operation         AssetCleanupOperation        @relation(fields: [operationId], references: [id], onDelete: Restrict)
-  candidateType     AssetCleanupCandidateType
-  candidateIdentity String
-  eventType         AssetCleanupJournalEventType
-  evidenceDigest    String?
-  errorCode         String?
-  metadata          Json?
-  createdAt         DateTime                     @default(now())
-
-  @@index([operationId, candidateType, candidateIdentity, sequence])
-}
-
-model AssetPresignLease {
-  id          String                   @id @default(uuid())
-  scope       String
-  mayExpireAt DateTime
-  settledAt   DateTime?
-  outcome     AssetPresignLeaseOutcome @default(ACTIVE)
-  createdAt   DateTime                 @default(now())
-  updatedAt   DateTime                 @updatedAt
-
-  @@index([settledAt, mayExpireAt])
-  @@index([mayExpireAt])
-  @@index([outcome, mayExpireAt])
-}
-
-model AssetCleanupBarrier {
-  id        String   @id
-  notBefore DateTime
-  reason    String
-  environment String?
-  databaseFingerprint String?
-  backendRevision String?
-  backendDeploymentEpoch String?
-  attestedAt DateTime?
-  createdAt DateTime @default(now())
-}
-
-model AssetRuntimeIdentity {
-  id             String   @id
-  installationId String   @unique @default(uuid())
-  createdAt      DateTime @default(now())
-}
-
 model Environment {
   id                   String            @id
   name                 String
@@ -567,8 +528,8 @@ model Product {
   // concise merchandising metadata without loading a viewer configuration.
   catalogMetadata       Json?
   hotspots              Hotspot[]
-  hotspotClickCounts    HotspotClickCount[]
-  tourRuntimeModeCounts TourRuntimeModeCount[]
+  hotspotClickCounts      HotspotClickCount[]
+  tourRuntimeModeCounts   TourRuntimeModeCount[]
   tourSteps             TourStep[]
   colors                ProductColor[]
   materials             ProductMaterial[]
@@ -599,6 +560,11 @@ model ProductDraft {
   productId             String    @unique
   product               Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   configSnapshot        Json      @default("{}")
+  // Admin-list projections mirror draft metadata. They intentionally stay on
+  // ProductDraft so editing a draft never leaks its name/description publicly
+  // before the normal publish flow promotes the snapshot.
+  listName              String    @default("")
+  listDescription       String?
   // Monotonic optimistic-concurrency counter. A save may pass its baseRevision;
   // the write only lands if it still matches, otherwise the client is stale
   // (409). Mirrors ShowroomDraft.version.
@@ -607,6 +573,8 @@ model ProductDraft {
   previewTokenExpiresAt DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+
+  @@index([listName])
 }
 
 model ProductPublishedConfig {
@@ -700,8 +668,10 @@ model Showroom {
   template          ShowroomTemplate?        @relation(fields: [templateId], references: [id], onDelete: SetNull)
   thumbnailAssetId  String?
   thumbnailAsset    Asset?                   @relation("ShowroomThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  previewJobs       ShowroomPreviewJob[]
   roomConfig        Json?
   environmentConfig Json?
+  exteriorConfig    Json?
   lightingConfig    Json?
   backgroundConfig  Json?
   floorConfig       Json?
@@ -712,6 +682,7 @@ model Showroom {
   publishedAt       DateTime?
   placements        ShowroomPlacement[]
   draft             ShowroomDraft?
+  draftRevisions    ShowroomDraftRevision[]
   publishedConfig   ShowroomPublishedConfig?
   favorites         ShowroomFavorite[]
   viewHistory       ShowroomViewHistory[]
@@ -731,6 +702,37 @@ model Showroom {
   @@index([slug])
   @@index([organizationId])
   @@index([deletedAt])
+}
+
+model ShowroomPreviewJob {
+  id                 String                    @id @default(cuid())
+  showroomId         String
+  showroom           Showroom                  @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  purpose            String                    @default("CARD")
+  status             ShowroomPreviewJobStatus  @default(PENDING)
+  generation         Int                       @default(0)
+  sourceFingerprint  String
+  rendererVersion    String                    @default("showroom-preview-v1")
+  configSnapshot     Json                      @default("{}")
+  dependencySnapshot Json                      @default("[]")
+  activeAttemptToken String?                   @unique
+  outputImageAssetId String?
+  outputImageAsset   Asset?                    @relation("ShowroomPreviewOutput", fields: [outputImageAssetId], references: [id], onDelete: Restrict)
+  attemptCount       Int                       @default(0)
+  lastError          Json?
+  requestedBy        String?
+  requestedAt        DateTime                  @default(now())
+  nextRetryAt        DateTime?
+  startedAt          DateTime?
+  lastHeartbeatAt    DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  @@unique([showroomId, purpose])
+  @@index([status, nextRetryAt, requestedAt])
+  @@index([showroomId, generation])
+  @@index([outputImageAssetId])
 }
 
 model ShowroomPlacement {
@@ -771,6 +773,21 @@ model ShowroomDraft {
   version               Int       @default(1)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+}
+
+model ShowroomDraftRevision {
+  id              String   @id @default(cuid())
+  showroomId      String
+  showroom        Showroom @relation(fields: [showroomId], references: [id], onDelete: Cascade)
+  draftVersion    Int
+  configSnapshot  Json
+  actorUserId     String?
+  actorName       String?
+  reason          String   @default("SAVE")
+  createdAt       DateTime @default(now())
+
+  @@index([showroomId, createdAt])
+  @@index([showroomId, draftVersion])
 }
 
 model ShowroomPublishedConfig {
@@ -1068,6 +1085,23 @@ model ProfileMediaCleanup {
   id               String   @id @default(cuid())
   objectKey        String   @unique
   reason           String
+  expectedChecksum String?
+  attempts         Int      @default(0)
+  lastErrorCode    String?
+  nextAttemptAt    DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([nextAttemptAt, createdAt])
+}
+
+// Preview assets have immutable keys but R2 DeleteObject has no conditional
+// delete. A tombstone survives after the asset row is transactionally removed,
+// allowing object deletion to retry without reopening a reference race.
+model PreviewArtifactCleanup {
+  id               String   @id @default(cuid())
+  sourceAssetId    String   @unique
+  objectKey        String   @unique
   expectedChecksum String?
   attempts         Int      @default(0)
   lastErrorCode    String?

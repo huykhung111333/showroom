@@ -1,11 +1,20 @@
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Camera, Eye, EyeOff, Image, ImagePlus, Lightbulb, Lock, Move, Package, Plus, Search, Trash2, Unlock } from "lucide-react";
+import { Box, Camera, Check, ChevronDown, Eye, EyeOff, Image, ImagePlus, Lock, Package, Plus, Search, Trash2, Unlock } from "lucide-react";
 import { LightingPanel } from "./LightingPanel";
 import { WaypointsPanel } from "./WaypointsPanel";
 import { AssetPreviewThumb, ImageLightbox, PlacementActionMenu, ShowroomAssetUpload } from "./MediaAssetWidgets";
 import { upsertAsset } from "../showroomEditorHelpers";
+import { AssetPickerShell } from "../primitives/AssetPickerShell";
 import { normalizeGallery } from "../../stores/mediaGallery.js";
+import { PanelMeta, PanelStatus } from "./InspectorFields";
+import {
+  EDITOR_WORKSPACE_CONTEXTS,
+  SHOWROOM_LOOK_SECTIONS,
+  canNavigateEditorPanel,
+  getDefaultPanelForWorkspaceContext,
+  getWorkspaceContextForPanel,
+} from "./editorWorkspaceContext.js";
 
 /**
  * X3 (MAINT-001): the editor's left sidebar (scene outliner / asset library
@@ -17,12 +26,15 @@ import { normalizeGallery } from "../../stores/mediaGallery.js";
 export const ScenePanel = memo(function ScenePanel({
   adminApiKey,
   assets,
+  assetQuery,
   gallery,
   thumbnailAssetId,
   tab,
   onTabChange,
   placements,
   selectedPlacementId,
+  selectedPlacementIds = [],
+  onBatchLayout,
   onAddAsset,
   onAssetsChange,
   onClearThumbnailAsset,
@@ -40,8 +52,6 @@ export const ScenePanel = memo(function ScenePanel({
   onCancelWaypointPlacement,
   onSelectWaypoint,
   onHoverWaypoint,
-  onRemoveWaypoint,
-  getWaypointReferences,
   onEyeHeight,
   onPreviewFromSpawn,
   onRoom,
@@ -49,9 +59,13 @@ export const ScenePanel = memo(function ScenePanel({
   onSetSpawnFromCamera,
   onSpawn,
   roomConfig,
+  spaceType,
   ceilingLights,
   localLights,
   canAutoDistribute,
+  environmentConfig,
+  exteriorConfig,
+  environments,
   isLegacyLighting,
   lightingConfig,
   qualityPreviewTier,
@@ -74,6 +88,9 @@ export const ScenePanel = memo(function ScenePanel({
   onUpdateLocalLight,
   onRemoveLocalLight,
   onDuplicateLocalLight,
+  onEnvironment,
+  onExterior,
+  onApplyLookPreset,
   onAutoDistribute,
   onCancelAutoDistribute,
   onPreviewAutoDistribute,
@@ -83,8 +100,11 @@ export const ScenePanel = memo(function ScenePanel({
 }) {
   const { t } = useTranslation("showroomEditor");
   const [query, setQuery] = useState("");
+  const [assetSearch, setAssetSearch] = useState("");
   const [placementFilter, setPlacementFilter] = useState("all");
   const [assetFilter, setAssetFilter] = useState("all");
+  const [lookSection, setLookSection] = useState(SHOWROOM_LOOK_SECTIONS.SPACE);
+  const [compactMenu, setCompactMenu] = useState(null);
   const [assetUploadBusy, setAssetUploadBusy] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState(null);
   const normalizedQuery = query.trim().toLowerCase();
@@ -104,8 +124,9 @@ export const ScenePanel = memo(function ScenePanel({
     () => assets.filter((asset) => asset.kind === "IMAGE" && (asset.status === "READY" || asset.status === "LOCAL")),
     [assets],
   );
+  const libraryAssets = assetQuery?.items ?? assets;
   const filteredAssets = useMemo(() => {
-    return assets
+    return libraryAssets
       .filter((asset) => {
         if (assetFilter === "model") return asset.kind === "MODEL";
         if (assetFilter === "image") return asset.kind === "IMAGE";
@@ -114,9 +135,8 @@ export const ScenePanel = memo(function ScenePanel({
         if (assetFilter === "used") return usedAssetIds.has(asset.id);
         if (assetFilter === "unused") return !usedAssetIds.has(asset.id);
         return true;
-      })
-      .filter((asset) => `${asset.key} ${asset.metadata?.name ?? ""}`.toLowerCase().includes(normalizedQuery));
-  }, [assets, normalizedQuery, assetFilter, usedAssetIds]);
+      });
+  }, [assetFilter, libraryAssets, usedAssetIds]);
   const filteredPlacements = useMemo(() => {
     return placements
       .filter((placement) => {
@@ -130,58 +150,196 @@ export const ScenePanel = memo(function ScenePanel({
         `${placement.instanceLabel ?? ""} ${placement.asset?.key ?? ""}`.toLowerCase().includes(normalizedQuery),
       );
   }, [placements, normalizedQuery, placementFilter]);
-  const showSearch = tab === "scene" ? placements.length > 0 : tab === "assets" ? assets.length > 0 : false;
+  const showSearch = tab === "scene" ? placements.length > 0 : tab === "assets";
+  const assetLoading = Boolean(assetQuery?.model.loading || assetQuery?.image.loading);
+  const assetError = assetQuery?.model.error ?? assetQuery?.image.error ?? null;
+  const assetTotal = (assetQuery?.model.total ?? 0) + (assetQuery?.image.total ?? 0);
+  const canLoadMoreModels = assetFilter !== "image" && Boolean(assetQuery?.model.canLoadMore);
+  const canLoadMoreImages = assetFilter !== "model" && Boolean(assetQuery?.image.canLoadMore);
+  const workspaceContext = getWorkspaceContextForPanel(tab);
+  const workspaceOptions = [
+    { id: EDITOR_WORKSPACE_CONTEXTS.SCENE, label: t("scenePanel.sceneTab") },
+    { id: EDITOR_WORKSPACE_CONTEXTS.LOOK, label: t("scenePanel.lookTab") },
+    { id: EDITOR_WORKSPACE_CONTEXTS.VISITOR, label: t("scenePanel.visitorTab") },
+  ];
+  const sceneSurfaceOptions = [
+    { id: "scene", label: t("scenePanel.objectsTab") },
+    { id: "assets", label: t("scenePanel.assetsTab") },
+    { id: "media", label: t("scenePanel.mediaTab") },
+  ];
+  const lookSectionOptions = [
+    { id: SHOWROOM_LOOK_SECTIONS.SPACE, label: t("scenePanel.lookSectionSpace") },
+    { id: SHOWROOM_LOOK_SECTIONS.ENVIRONMENT, label: t("scenePanel.lookSectionEnvironment") },
+    { id: SHOWROOM_LOOK_SECTIONS.LIGHTING, label: t("scenePanel.lookSectionLighting") },
+    { id: SHOWROOM_LOOK_SECTIONS.POST_PROCESSING, label: t("scenePanel.lookSectionPostProcessing") },
+  ];
+  const workspaceLabel = workspaceOptions.find((option) => option.id === workspaceContext)?.label ?? t("scenePanel.sceneTab");
+  const sceneSurfaceLabel = sceneSurfaceOptions.find((option) => option.id === tab)?.label ?? t("scenePanel.objectsTab");
+  const lookSectionLabel = lookSectionOptions.find((option) => option.id === lookSection)?.label ?? t("scenePanel.lookSectionSpace");
   const resetFilters = () => {
     setQuery("");
+    setAssetSearch("");
+    assetQuery?.setQuery("");
     setPlacementFilter("all");
     setAssetFilter("all");
+  };
+  const canChangePanel = (nextPanel) => canNavigateEditorPanel({
+    currentPanel: tab,
+    nextPanel,
+    hasActiveUpload: assetUploadBusy,
+  });
+  const requestTabChange = (nextPanel) => {
+    if (!canChangePanel(nextPanel)) return false;
+    onTabChange(nextPanel);
+    return true;
+  };
+  const selectWorkspaceContext = (context) => {
+    if (!requestTabChange(getDefaultPanelForWorkspaceContext(context))) return;
+    resetFilters();
+    setCompactMenu(null);
+  };
+  const selectSceneSurface = (panel) => {
+    if (!requestTabChange(panel)) return;
+    resetFilters();
+    setCompactMenu(null);
+  };
+  const selectLookSection = (section) => {
+    setLookSection(section);
+    setCompactMenu(null);
   };
 
   return (
     <div className="v2-panel">
-      <div className="v2-panel-tabs" role="tablist" aria-label={t("scenePanel.editorPanels")}>
-        {[
-          ["scene", Box, "scenePanel.sceneTab"],
-          ["assets", Plus, "scenePanel.assetsTab"],
-          ["media", Image, "scenePanel.mediaTab"],
-          ["waypoints", Move, "scenePanel.navigationTab"],
-          ["lighting", Lightbulb, "scenePanel.lightsTab"],
-        ].map(([tabId, Icon, titleKey], index) => {
-          const disabled = tabId === "scene" && assetUploadBusy;
-          const title = disabled ? t("scenePanel.finishOrCancelUpload") : t(titleKey);
+      <div className="v2-panel-tabs v2-panel-tabs--workspace" role="tablist" aria-label={t("scenePanel.workspaceContexts")}>
+          {workspaceOptions.map(({ id: context, label: title }) => {
+          const targetPanel = getDefaultPanelForWorkspaceContext(context);
+          const navigationDisabled = !canChangePanel(targetPanel);
           return (
             <button
-              key={tabId}
-              id={`v2-panel-tab-${tabId}`}
+              key={context}
+              id={`v2-workspace-tab-${context}`}
               type="button"
               role="tab"
               aria-controls="v2-panel-content"
-              aria-selected={tab === tabId}
+              aria-selected={workspaceContext === context}
               aria-label={title}
-              tabIndex={tab === tabId ? 0 : -1}
-              className={tab === tabId ? "active" : ""}
-              disabled={disabled}
-              title={title}
-              onClick={() => { onTabChange(tabId); resetFilters(); }}
-              onKeyDown={(event) => handlePanelTabKeyDown(event, index)}
+              tabIndex={workspaceContext === context ? 0 : -1}
+              className={workspaceContext === context ? "active" : ""}
+              disabled={navigationDisabled}
+              title={navigationDisabled ? t("scenePanel.finishOrCancelUpload") : title}
+              onClick={() => selectWorkspaceContext(context)}
+              onKeyDown={handlePanelTabKeyDown}
             >
-              <Icon size={16} aria-hidden="true" />
+              <span>{title}</span>
             </button>
           );
         })}
       </div>
-      <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-labelledby={`v2-panel-tab-${tab}`}>
+      <div className="v2-workspace-compact">
+        <CompactSwitcher
+          ariaLabel={t("scenePanel.workspaceContexts")}
+          buttonLabel={t("scenePanel.workspaceSwitcher", { workspace: workspaceLabel })}
+          categoryLabel={t("scenePanel.workspaceLabel")}
+          menuId="compact-workspace-menu"
+          onSelect={(context) => selectWorkspaceContext(context)}
+          onToggle={() => setCompactMenu((menu) => menu === "workspace" ? null : "workspace")}
+          open={compactMenu === "workspace"}
+          options={workspaceOptions}
+          value={workspaceContext}
+          disabled={assetUploadBusy}
+          disabledTitle={t("scenePanel.finishOrCancelUpload")}
+        />
+        {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.SCENE && (
+          <CompactSwitcher
+            ariaLabel={t("scenePanel.sceneActions")}
+            buttonLabel={t("scenePanel.sceneSwitcher", { section: sceneSurfaceLabel })}
+            categoryLabel={t("scenePanel.sectionLabel")}
+            menuId="compact-scene-surface-menu"
+            onSelect={(panel) => selectSceneSurface(panel)}
+            onToggle={() => setCompactMenu((menu) => menu === "scene" ? null : "scene")}
+            open={compactMenu === "scene"}
+            options={sceneSurfaceOptions}
+            value={tab}
+            disabled={assetUploadBusy}
+            disabledTitle={t("scenePanel.finishOrCancelUpload")}
+          />
+        )}
+        {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.LOOK && (
+          <CompactSwitcher
+            ariaLabel={t("scenePanel.lookActions")}
+            buttonLabel={t("scenePanel.lookSwitcher", { section: lookSectionLabel })}
+            categoryLabel={t("scenePanel.sectionLabel")}
+            menuId="compact-look-section-menu"
+            onSelect={selectLookSection}
+            onToggle={() => setCompactMenu((menu) => menu === "look" ? null : "look")}
+            open={compactMenu === "look"}
+            options={lookSectionOptions}
+            value={lookSection}
+          />
+        )}
+      </div>
+      {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.SCENE && (
+        <div className="v2-panel-context-actions">
+          <span className="v2-panel-context-actions__label">{t("scenePanel.sceneContent")}</span>
+          <div role="group" aria-label={t("scenePanel.sceneActions")}>
+            {sceneSurfaceOptions.map(({ id: panel, label }) => {
+              const navigationDisabled = !canChangePanel(panel);
+              return (
+                <button
+                  key={panel}
+                  type="button"
+                  className={tab === panel ? "is-active" : ""}
+                  disabled={navigationDisabled}
+                  title={navigationDisabled ? t("scenePanel.finishOrCancelUpload") : undefined}
+                  onClick={() => selectSceneSurface(panel)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {workspaceContext === EDITOR_WORKSPACE_CONTEXTS.LOOK && (
+        <div className="v2-panel-context-actions">
+          <span className="v2-panel-context-actions__label">{t("scenePanel.lookContent")}</span>
+          <div role="tablist" aria-label={t("scenePanel.lookActions")}>
+            {lookSectionOptions.map(({ id, label }) => (
+              <button
+                key={id}
+                id={`v2-look-section-tab-${id}`}
+                type="button"
+                role="tab"
+                className={lookSection === id ? "is-active" : ""}
+                aria-controls="v2-look-section-panel"
+                aria-selected={lookSection === id}
+                tabIndex={lookSection === id ? 0 : -1}
+                onClick={() => selectLookSection(id)}
+                onKeyDown={handlePanelTabKeyDown}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div id="v2-panel-content" className="v2-panel-content" role="tabpanel" aria-label={workspaceLabel} aria-labelledby={`v2-workspace-tab-${workspaceContext}`}>
       {tab === "lighting" ? (
         <LightingPanel
+          activeSection={lookSection}
           ceilingLights={ceilingLights}
           localLights={localLights}
           canAutoDistribute={canAutoDistribute}
+          environmentConfig={environmentConfig}
+          exteriorConfig={exteriorConfig}
+          environments={environments}
           isLegacyLighting={isLegacyLighting}
           lightingConfig={lightingConfig}
           qualityPreviewTier={qualityPreviewTier}
           resolvedQualityTier={resolvedQualityTier}
           previewModernLighting={previewModernLighting}
           roomConfig={roomConfig}
+          onRoom={onRoom}
           selectedLightId={selectedLightId}
           onLighting={onLighting}
           onQualityPreviewTierChange={onQualityPreviewTierChange}
@@ -199,6 +357,9 @@ export const ScenePanel = memo(function ScenePanel({
           onUpdateLocalLight={onUpdateLocalLight}
           onRemoveLocalLight={onRemoveLocalLight}
           onDuplicateLocalLight={onDuplicateLocalLight}
+          onEnvironment={onEnvironment}
+          onExterior={onExterior}
+          onApplyLookPreset={onApplyLookPreset}
           onAutoDistribute={onAutoDistribute}
           onCancelAutoDistribute={onCancelAutoDistribute}
           onPreviewAutoDistribute={onPreviewAutoDistribute}
@@ -211,6 +372,7 @@ export const ScenePanel = memo(function ScenePanel({
           analysis={navigationAnalysis}
           navigation={navigation}
           roomConfig={roomConfig}
+          spaceType={spaceType}
           placing={placingWaypoint}
           selectedWaypointId={selectedWaypointId}
           onArmPlacement={onArmWaypointPlacement}
@@ -218,8 +380,6 @@ export const ScenePanel = memo(function ScenePanel({
           onEyeHeight={onEyeHeight}
           onSelect={onSelectWaypoint}
           onHover={onHoverWaypoint}
-          onRemove={onRemoveWaypoint}
-          getReferences={getWaypointReferences}
           onPreviewFromSpawn={onPreviewFromSpawn}
           onRoom={onRoom}
           onSetMode={onSetNavigationMode}
@@ -279,7 +439,7 @@ export const ScenePanel = memo(function ScenePanel({
           {filteredPlacements.map((placement) => {
             const placementPreviewUrl = assetPreviewById.get(placement.assetId) ?? null;
             return (
-            <div key={placement.id} className={`v2-tree-row${selectedPlacementId === placement.id ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
+            <div key={placement.id} className={`v2-tree-row${selectedPlacementIds.includes(placement.id) ? " selected" : ""}${placement.editorLocked ? " v2-tree-row--locked" : ""}`}>
               <span className="v2-tree-select-group">
                 <button
                   type="button"
@@ -290,7 +450,7 @@ export const ScenePanel = memo(function ScenePanel({
                 >
                   <AssetPreviewThumb url={placementPreviewUrl} />
                 </button>
-                <button type="button" className="v2-tree-select" onClick={() => onSelect(placement.id)}>
+                <button type="button" className="v2-tree-select" onClick={(event) => onSelect(placement.id, event)}>
                   <span className="v2-tree-select-info">
                     <span className="v2-tree-label" title={placement.instanceLabel || placement.asset?.key}>
                       {placement.instanceLabel || placement.asset?.key}
@@ -330,12 +490,23 @@ export const ScenePanel = memo(function ScenePanel({
             </div>
             );
           })}
+          {selectedPlacementIds.length >= 2 && (
+            <div className="v2-panel-msg v2-batch-layout" aria-label={t("scenePanel.batchLayout")}>
+              <strong>{t("scenePanel.selectedCount", { count: selectedPlacementIds.length })}</strong>
+              <div className="v2-batch-layout__buttons">
+                <button type="button" className="v2-toolbar-btn" onClick={() => onBatchLayout("align", "x")}>{t("scenePanel.alignX")}</button>
+                <button type="button" className="v2-toolbar-btn" onClick={() => onBatchLayout("align", "z")}>{t("scenePanel.alignZ")}</button>
+                <button type="button" className="v2-toolbar-btn" disabled={selectedPlacementIds.length < 3} onClick={() => onBatchLayout("distribute", "x")}>{t("scenePanel.distributeX")}</button>
+                <button type="button" className="v2-toolbar-btn" disabled={selectedPlacementIds.length < 3} onClick={() => onBatchLayout("distribute", "z")}>{t("scenePanel.distributeZ")}</button>
+              </div>
+            </div>
+          )}
           {placements.length === 0 && (
             <div className="v2-panel-empty">
               <Box size={20} />
               <strong>{t("scenePanel.noPlacementsYet")}</strong>
               <span>{t("scenePanel.addAssetHint")}</span>
-              <button type="button" className="v2-toolbar-btn" onClick={() => onTabChange("assets")}>
+              <button type="button" className="v2-toolbar-btn" onClick={() => requestTabChange("assets")}>
                 <Plus size={13} /> {t("canvasToolbar.browseAssets")}
               </button>
             </div>
@@ -347,12 +518,18 @@ export const ScenePanel = memo(function ScenePanel({
           )}
         </div>
       ) : (
-        <>
+        <AssetPickerShell
+          open
+          title={t("scenePanel.assetsTab")}
+          onClose={() => onTabChange("scene")}
+        >
+          <div className="v2-asset-picker-content">
           <ShowroomAssetUpload
             adminApiKey={adminApiKey}
             onBusyChange={setAssetUploadBusy}
             onUploaded={(asset) => {
               onAssetsChange((current) => upsertAsset(current, asset));
+              assetQuery?.upsert(asset);
               onAddAsset(asset);
               onTabChange("scene");
             }}
@@ -366,8 +543,11 @@ export const ScenePanel = memo(function ScenePanel({
                   name="asset-search"
                   aria-label={t("scenePanel.searchAssets")}
                   placeholder={t("scenePanel.searchAssetsPlaceholder")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  value={assetSearch}
+                  onChange={(event) => {
+                    setAssetSearch(event.target.value);
+                    assetQuery?.setQuery(event.target.value);
+                  }}
                 />
               </label>
               <select
@@ -388,6 +568,20 @@ export const ScenePanel = memo(function ScenePanel({
             </div>
           )}
           <ul className="v2-product-list">
+            {assetQuery && !assetLoading && !assetError && (
+              <li className="v2-panel-query-summary">
+                <PanelMeta label={t("inspector.results")} value={t("scenePanel.assetResultCount", { shown: libraryAssets.length, total: assetTotal })} />
+              </li>
+            )}
+            {assetLoading && libraryAssets.length === 0 && (
+              <li className="v2-panel-msg" role="status">{t("scenePanel.loadingAssets")}</li>
+            )}
+            {assetError && (
+              <li className="v2-panel-msg v2-panel-msg--error" role="alert">
+                <span>{t("scenePanel.assetsLoadFailed")}</span>
+                <button type="button" className="v2-toolbar-btn" onClick={() => assetQuery.retry()}>{t("scenePanel.retryAssets")}</button>
+              </li>
+            )}
             {filteredAssets.map((asset) => (
               <li key={asset.id} className="v2-library-item">
                 <button
@@ -405,15 +599,21 @@ export const ScenePanel = memo(function ScenePanel({
                     <span className="v2-placement-badge v2-placement-badge--background">
                       {asset.kind === "IMAGE" ? <Image size={10} /> : <Box size={10} />} {asset.kind === "IMAGE" ? t("scenePanel.image") : t("scenePanel.model")}
                     </span>
-                    <span className={`v2-placement-badge ${asset.status === "READY" ? "v2-placement-badge--interactive" : "v2-placement-badge--warn"}`}>
-                      {asset.status}
-                    </span>
+                    {asset.status === "READY" || asset.status === "LOCAL" ? (
+                      <PanelMeta label={t("inspector.status")} value={assetStatusPresentation(t, asset.status)} />
+                    ) : (
+                      <PanelStatus tone="warning">{t("inspector.status")}: {assetStatusPresentation(t, asset.status)}</PanelStatus>
+                    )}
                   </span>
                 </div>
                 <button
                   type="button"
                   className="v2-toolbar-btn v2-toolbar-btn--primary"
-                  onClick={() => { onAddAsset(asset); onTabChange("scene"); }}
+                  disabled={!canChangePanel("scene")}
+                  onClick={() => {
+                    if (!requestTabChange("scene")) return;
+                    onAddAsset(asset);
+                  }}
                   aria-label={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
                   title={asset.kind === "IMAGE" ? t("scenePanel.addImage") : t("scenePanel.add")}
                 >
@@ -421,20 +621,90 @@ export const ScenePanel = memo(function ScenePanel({
                 </button>
               </li>
             ))}
-            {assets.length > 0 && filteredAssets.length === 0 && (
+            {!assetLoading && !assetError && libraryAssets.length > 0 && filteredAssets.length === 0 && (
               <li key="asset-empty-filtered" className="v2-panel-msg">
-                {query ? t("scenePanel.noAssetsMatchQuery", { query }) : t("scenePanel.noAssetsMatchFilter")}
+                {assetSearch ? t("scenePanel.noAssetsMatchQuery", { query: assetSearch }) : t("scenePanel.noAssetsMatchFilter")}
               </li>
             )}
-            {assets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{t("scenePanel.noReadyAssetsFound")}</li>}
+            {!assetLoading && !assetError && libraryAssets.length === 0 && <li key="asset-empty-all" className="v2-panel-msg">{assetSearch ? t("scenePanel.noAssetsMatchQuery", { query: assetSearch }) : t("scenePanel.noReadyAssetsFound")}</li>}
+            {canLoadMoreModels && (
+              <li className="v2-panel-load-more">
+                <button type="button" className="v2-toolbar-btn" onClick={() => assetQuery.loadMore("MODEL")} disabled={assetQuery.model.loading}>
+                  {t("scenePanel.loadMoreModels")}
+                </button>
+              </li>
+            )}
+            {canLoadMoreImages && (
+              <li className="v2-panel-load-more">
+                <button type="button" className="v2-toolbar-btn" onClick={() => assetQuery.loadMore("IMAGE")} disabled={assetQuery.image.loading}>
+                  {t("scenePanel.loadMoreImages")}
+                </button>
+              </li>
+          )}
           </ul>
-        </>
+          </div>
+        </AssetPickerShell>
       )}
       </div>
       <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
     </div>
   );
 });
+
+function CompactSwitcher({ ariaLabel, buttonLabel, categoryLabel, menuId, onSelect, onToggle, open, options, value, disabled = false, disabledTitle }) {
+  const currentOption = options.find((option) => option.id === value);
+  return (
+    <div className="v2-compact-switcher">
+      <button
+        type="button"
+        aria-controls={menuId}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={buttonLabel}
+        className="v2-compact-switcher__trigger"
+        disabled={disabled}
+        title={disabled ? disabledTitle : undefined}
+        onClick={onToggle}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            event.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        <span className="v2-compact-switcher__value">
+          <small>{categoryLabel}</small>
+          <strong>{currentOption?.label}</strong>
+        </span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={menuId} className="v2-compact-switcher__menu" role="menu" aria-label={ariaLabel}>
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="menuitem"
+              aria-current={option.id === value ? "true" : undefined}
+              className={option.id === value ? "is-active" : ""}
+              onClick={() => onSelect(option.id)}
+            >
+              <span>{option.label}</span>
+              {option.id === value && <Check size={14} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function assetStatusPresentation(t, status) {
+  if (status === "READY") return t("scenePanel.assetStatus.ready");
+  if (status === "LOCAL") return t("scenePanel.assetStatus.local");
+  if (status === "PROCESSING" || status === "PENDING" || status === "UPLOADING") return t("scenePanel.assetStatus.processing");
+  return t("scenePanel.assetStatus.failed");
+}
 
 function handlePanelTabKeyDown(event) {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

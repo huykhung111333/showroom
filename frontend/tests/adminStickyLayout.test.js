@@ -25,12 +25,28 @@ describe("admin list sticky controls", () => {
 
     assert.match(globalCss, /--adm-topbar-height:\s*52px/, "app topbar height must be a shared layout token");
     assert.match(appTopbar, /height:\s*var\(--adm-topbar-height\)/, "app topbar must consume the shared height token");
+    assert.match(appTopbar, /box-sizing:\s*border-box/, "app topbar border must be included in the shared height token");
     assert.match(listToolbar, /position:\s*sticky/, "list toolbar must remain available while the admin content scrolls");
     assert.match(
       listToolbar,
       /top:\s*0[;\s]/,
       "list toolbar sticks flush to the app topbar (top: 0 in the main scrollport's own coordinates, not the app topbar's height added again)",
     );
+  });
+
+  it("layers sticky list toolbars above sticky table headers", () => {
+    const listToolbar = ruleBlock(adminCss, ".admin-assets-topbar");
+    const assetTableHeader = ruleBlock(adminCss, ".admin-assets-table thead th");
+    const auditTableHeader = ruleBlock(adminCss, ".admin-audit-table thead th");
+
+    assert.match(
+      listToolbar,
+      /z-index:\s*calc\(var\(--adm-z-raised\)\s*\+\s*1\)/,
+      "the toolbar must remain above table headers while the results scroll",
+    );
+    for (const header of [assetTableHeader, auditTableHeader]) {
+      assert.match(header, /z-index:\s*var\(--adm-z-raised\)/);
+    }
   });
 
   it("removes .admin-main's top padding so the sticky toolbar can reach top: 0, and restores that space as margin for routes without one", () => {
@@ -72,6 +88,16 @@ describe("admin list sticky controls", () => {
       /document\.documentElement\.style\.scrollbarGutter\s*=\s*["']auto["']/,
       "admin must remove the document's globally reserved scrollbar gutter",
     );
+  });
+
+  it("keeps error notices compact above full-viewport resource workspaces", () => {
+    const viewportList = ruleBlock(adminCss, ".admin-list-page.admin-list-page--viewport:not(.admin-audit-page)");
+    const viewportWorkspace = ruleBlock(adminCss, ".admin-list-page--viewport > .admin-list-workspace");
+
+    assert.match(viewportList, /display:\s*flex/, "viewport list shells must stack notices above the workspace");
+    assert.match(viewportList, /flex-direction:\s*column/);
+    assert.match(viewportWorkspace, /flex:\s*1/, "the workspace must take only the height left after notices");
+    assert.match(viewportWorkspace, /min-height:\s*0/, "the workspace must stay shrinkable beside an error notice");
   });
 
   it("keeps Audit filters outside its independently scrolling table", () => {

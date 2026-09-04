@@ -4,7 +4,8 @@ import { Vector3 } from "three";
 import { resolveIntroConfig } from "../canvas/introPresets";
 import { resolveEasing } from "../canvas/hotspotTransitions";
 import { sampleOrbitTrack } from "./cameraTrack";
-import { createCameraMotionRuntime } from "./cameraMotionRuntime";
+import { createCameraMotionRuntime, resolveCameraMotionMaxDistance } from "./cameraMotionRuntime";
+import { createIntroPlaybackGate } from "./introPlaybackGate";
 import { recordProduct3dEvent } from "../monitoring";
 
 const ZOOM_LERP = 0.08;
@@ -16,6 +17,7 @@ export function CameraMotionController({
   homeKey,
   homePose,
   introConfig,
+  introReady = true,
   introRequestKey,
   onCommit,
   onFocusComplete,
@@ -24,6 +26,7 @@ export function CameraMotionController({
 }) {
   const { camera, controls, gl } = useThree();
   const [runtime] = useState(createCameraMotionRuntime);
+  const [introGate] = useState(createIntroPlaybackGate);
   const frameRef = useRef({ elapsedMs: 0, delayMs: 0 });
   const targetRadiusRef = useRef(null);
   const lastPointerTypeRef = useRef("pointer");
@@ -89,14 +92,16 @@ export function CameraMotionController({
   }, [homeKey, camera, controls]);
 
   useEffect(() => {
-    if (!introConfig?.enabled || !controls) return;
+    if (!introReady || !introConfig?.enabled || !controls) return;
     const resolved = resolveIntroConfig(introConfig);
     if (!resolved.enabled) return;
+    const requestId = `intro:${introRequestKey}`;
+    if (!introGate.claim({ enabled: resolved.enabled, ready: introReady, requestKey: requestId })) return;
     const endPosition = camera.position.clone();
     const target = controls.target.clone();
     startTrack({
       kind: "intro",
-      requestId: `intro:${introRequestKey}`,
+      requestId,
       startPosition: resolved.getStartPos(endPosition, target, resolved).toArray(),
       endPosition: endPosition.toArray(),
       startTarget: target.toArray(),
@@ -106,7 +111,7 @@ export function CameraMotionController({
       easing: resolved.easing,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [introRequestKey, camera, controls]);
+  }, [introRequestKey, introReady, camera, controls, introGate]);
 
   useEffect(() => {
     if (!focusRequest?.cameraPosition || !focusRequest?.cameraTarget || !controls) return;
@@ -180,7 +185,7 @@ export function CameraMotionController({
       if (targetRadiusRef.current === null) targetRadiusRef.current = radius;
       const delta = Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 100);
       const next = targetRadiusRef.current * (1 + delta * ZOOM_SENSITIVITY);
-      targetRadiusRef.current = Math.max(controls.minDistance ?? 0.5, Math.min(controls.maxDistance ?? 50, next));
+      targetRadiusRef.current = clampZoomRadius(controls, next);
     };
     gl.domElement.addEventListener("wheel", onWheel, { passive: false });
     return () => gl.domElement.removeEventListener("wheel", onWheel);
@@ -189,7 +194,21 @@ export function CameraMotionController({
   useFrame((_, delta) => {
     const state = runtime.getTransitionState();
     if (state.mode === "userInteract" && targetRadiusRef.current !== null && controls) {
+      const collisionCap = resolveCameraMotionMaxDistance(controls);
+      const wasCappedByRoom = targetRadiusRef.current > collisionCap + 0.0001;
+      targetRadiusRef.current = clampZoomRadius(controls, targetRadiusRef.current);
       const actual = camera.position.distanceTo(controls.target);
+      if (wasCappedByRoom) {
+        // Do not spend seconds easing towards a wheel target the room has
+        // already rejected. Finish this zoom immediately at the collision cap.
+        const direction = scratchDirectionRef.current.copy(camera.position).sub(controls.target).normalize();
+        camera.position.copy(controls.target).addScaledVector(direction, targetRadiusRef.current);
+        controls.update?.();
+        targetRadiusRef.current = null;
+        runtime.endUserInteraction();
+        commitPose();
+        return;
+      }
       const next = actual + (targetRadiusRef.current - actual) * ZOOM_LERP;
       if (Math.abs(next - actual) < 0.0001) {
         targetRadiusRef.current = null;
@@ -217,7 +236,12 @@ export function CameraMotionController({
       startTarget: track.startTarget,
       endTarget: track.endTarget,
       t: track.easing ? track.easing(linear) : linear,
-      limits: controls,
+      limits: {
+        minDistance: controls?.minDistance,
+        maxDistance: resolveCameraMotionMaxDistance(controls),
+        minPolarAngle: controls?.minPolarAngle,
+        maxPolarAngle: controls?.maxPolarAngle,
+      },
     });
     camera.position.fromArray(pose.position);
     controls?.target?.fromArray(pose.target);
@@ -243,4 +267,8 @@ export function CameraMotionController({
 
 function roundPose(value) {
   return Number(value.toFixed(4));
+}
+
+function clampZoomRadius(controls, value) {
+  return Math.max(controls?.minDistance ?? 0.5, Math.min(resolveCameraMotionMaxDistance(controls), value));
 }

@@ -73,9 +73,10 @@ describe("AdminApp authentication bootstrap", () => {
 
     renderAdmin();
 
-    expect((await screen.findByRole("alert")).textContent).toContain("could not verify");
+    expect(await screen.findByRole("heading", { name: "Unable to verify your session" })).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toContain("Admin service");
     expect(screen.queryByRole("heading", { name: "Admin sign in" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry connection" })).toBeTruthy();
   });
 
   test("keeps a valid customer session and explains the Admin account mismatch", async () => {
@@ -93,9 +94,57 @@ describe("AdminApp authentication bootstrap", () => {
       .mockRejectedValueOnce(apiError(401, "Unauthorized"));
 
     renderAdmin();
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry connection" }));
 
     await waitFor(() => expect(adminApi.fetchMe).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("heading", { name: "Admin sign in" })).toBeTruthy();
+  });
+
+  test("submits credentials that a password manager filled without input events", async () => {
+    adminApi.fetchMe.mockRejectedValue(apiError(401, "Unauthorized"));
+    adminApi.loginAdmin.mockResolvedValue({ user: { status: "ACTIVE" } });
+
+    renderAdmin();
+
+    const username = await screen.findByLabelText("Username");
+    const password = screen.getByLabelText("Password");
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+
+    // Password managers may set the native element value without emitting a
+    // React change event. This deliberately avoids fireEvent.change().
+    username.value = "autofilled-admin";
+    password.value = "autofilled-password";
+
+    expect(signIn.disabled).toBe(false);
+    fireEvent.submit(username.closest("form"));
+
+    await waitFor(() => {
+      expect(adminApi.loginAdmin).toHaveBeenCalledWith("autofilled-admin", "autofilled-password");
+    });
+  });
+
+  test("lets staff reveal and hide their password", async () => {
+    adminApi.fetchMe.mockRejectedValue(apiError(401, "Unauthorized"));
+
+    renderAdmin();
+
+    const password = await screen.findByLabelText("Password");
+    expect(password.type).toBe("password");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reveal entered characters" }));
+    expect(password.type).toBe("text");
+
+    fireEvent.click(screen.getByRole("button", { name: "Conceal entered characters" }));
+    expect(password.type).toBe("password");
+  });
+
+  test("does not mimic a password before one is entered", async () => {
+    adminApi.fetchMe.mockRejectedValue(apiError(401, "Unauthorized"));
+
+    renderAdmin();
+
+    const password = await screen.findByLabelText("Password");
+    expect(password.value).toBe("");
+    expect(password.getAttribute("placeholder")).toBeNull();
   });
 });

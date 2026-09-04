@@ -140,7 +140,7 @@ test("ORG_EDITOR submits for review, ORG_ADMIN approves — product ends up PUBL
   // validateProductDraftForPublish also requires a slug, which POST / doesn't set.
   const draftRes = await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
     headers: { "X-CSRF-Token": csrf },
-    data: { config: { slug: `review-product-${uniqueSuffix()}` } },
+    data: { config: { slug: `review-product-${uniqueSuffix()}`, introConfig: { enabled: true, autoPlay: true } } },
   });
   expect(draftRes.ok()).toBe(true);
 
@@ -184,7 +184,7 @@ test("ORG_ADMIN rejects with a comment from the queue — the comment reaches th
   const product = await createRes.json();
   await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
     headers: { "X-CSRF-Token": csrf },
-    data: { config: { slug: `reject-product-${uniqueSuffix()}` } },
+    data: { config: { slug: `reject-product-${uniqueSuffix()}`, introConfig: { enabled: true, autoPlay: true } } },
   });
 
   await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
@@ -224,7 +224,7 @@ test("SYSTEM_EDITOR force-publishes a rejected review from the queue's Override 
   const product = await createRes.json();
   await page.request.patch(`${BACKEND}/api/admin/products/${encodeURIComponent(product.id)}/draft`, {
     headers: { "X-CSRF-Token": csrf },
-    data: { config: { slug: `override-product-${uniqueSuffix()}` } },
+    data: { config: { slug: `override-product-${uniqueSuffix()}`, introConfig: { enabled: true, autoPlay: true } } },
   });
 
   await page.goto(`/admin/products/${encodeURIComponent(product.id)}/editor`);
@@ -300,7 +300,45 @@ test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — sho
 
   const submitBtn = page.getByRole("button", { name: /Submit for review/i });
   await expect(submitBtn).toBeVisible({ timeout: 20_000 });
-  await submitBtn.click();
+  let patchCount = 0;
+  let releaseFirstPatch;
+  let markFirstPatchStarted;
+  const firstPatchStarted = new Promise((resolve) => { markFirstPatchStarted = resolve; });
+  const firstPatchReleased = new Promise((resolve) => { releaseFirstPatch = resolve; });
+  const draftRoute = async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+      return;
+    }
+    patchCount += 1;
+    if (patchCount === 1) {
+      markFirstPatchStarted();
+      await firstPatchReleased;
+    }
+    await route.continue();
+  };
+
+  try {
+    await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+    await page.getByRole("button", { name: /^Section:/ }).click();
+    await page.getByRole("menuitem", { name: "Assets", exact: true }).click();
+    const addAsset = page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ });
+    await expect(addAsset).toBeVisible({ timeout: 10_000 });
+    await addAsset.click();
+    await firstPatchStarted;
+
+    await expect(submitBtn).toBeEnabled();
+    const reviewResponse = page.waitForResponse((response) =>
+      response.request().method() === "POST" && response.url().endsWith(`/api/admin/showrooms/${showroom.id}/reviews`),
+    );
+    await submitBtn.click();
+    releaseFirstPatch();
+    expect((await reviewResponse).ok()).toBe(true);
+    expect(patchCount).toBe(2);
+  } finally {
+    releaseFirstPatch?.();
+    await page.unroute(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
+  }
   await expect(page.getByText("Awaiting review")).toBeVisible({ timeout: 10_000 });
 
   await switchActor(page, context, admin);

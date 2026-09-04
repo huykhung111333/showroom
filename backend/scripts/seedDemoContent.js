@@ -33,6 +33,7 @@ import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { getBounds } from "@gltf-transform/functions";
 import { createAdminClient } from "../../scripts/lib/adminClient.js";
+import { collectAdminListPages } from "../../scripts/lib/adminListEnvelope.js";
 import { renderPreviewPng } from "../src/lib/previewRenderer.js";
 
 const BACKEND_URL = (process.env.BACKEND_URL ?? "https://showroom-api-gzdy.onrender.com").replace(/\/+$/, "");
@@ -378,7 +379,10 @@ async function cleanup(dryRun) {
   console.log("Cleaning up all [DEMO] / demo- content...\n");
 
   // Showrooms: archive (if published/unlisted) then delete.
-  const showrooms = (await api("GET", "/api/admin/showrooms?limit=200"))?.data ?? [];
+  const showrooms = await collectAdminListPages(
+    ({ limit, offset }) => api("GET", `/api/admin/showrooms?limit=${limit}&offset=${offset}`),
+    { endpoint: "showrooms" },
+  );
   for (const s of showrooms.filter((x) => String(x.name).startsWith("[DEMO]"))) {
     if (dryRun) { console.log(`  [dry-run] delete showroom ${s.id} (${s.name})`); continue; }
     try {
@@ -389,17 +393,22 @@ async function cleanup(dryRun) {
   }
 
   // Products: delete (frees model asset FK).
-  const products = await api("GET", "/api/admin/products?limit=500");
-  const productList = Array.isArray(products) ? products : products?.data ?? [];
-  for (const p of productList.filter((x) => String(x.name).startsWith("[DEMO]"))) {
+  const products = await collectAdminListPages(
+    ({ limit, offset }) => api("GET", `/api/admin/products?limit=${limit}&offset=${offset}`),
+    { endpoint: "products" },
+  );
+  for (const p of products.filter((x) => String(x.name).startsWith("[DEMO]"))) {
     if (dryRun) { console.log(`  [dry-run] delete product ${p.id} (${p.name})`); continue; }
     try { await api("DELETE", `/api/products/${p.id}`); console.log(`  deleted product ${p.name}`); }
     catch (err) { recordIssue("medium", "cleanup product", err.message); }
   }
 
   // Environments: delete non-default demo envs.
-  const envs = await api("GET", "/api/admin/environments");
-  for (const e of (Array.isArray(envs) ? envs : []).filter((x) => String(x.id).startsWith("demo-env-"))) {
+  const envs = await collectAdminListPages(
+    ({ limit, offset }) => api("GET", `/api/admin/environments?limit=${limit}&offset=${offset}`),
+    { endpoint: "environments" },
+  );
+  for (const e of envs.filter((x) => String(x.id).startsWith("demo-env-"))) {
     if (dryRun) { console.log(`  [dry-run] delete environment ${e.id}`); continue; }
     try { await api("DELETE", `/api/admin/environments/${e.id}`); console.log(`  deleted environment ${e.id}`); }
     catch (err) { recordIssue("medium", "cleanup environment", err.message); }
@@ -407,8 +416,10 @@ async function cleanup(dryRun) {
 
   // Assets: soft-delete demo assets.
   for (const kind of ["MODEL", "HDR", "IMAGE"]) {
-    const assets = await api("GET", `/api/admin/assets?kind=${kind}&limit=500`);
-    const list = Array.isArray(assets) ? assets : assets?.data ?? [];
+    const list = await collectAdminListPages(
+      ({ limit, offset }) => api("GET", `/api/admin/assets?kind=${kind}&limit=${limit}&offset=${offset}`),
+      { endpoint: `${kind} assets` },
+    );
     for (const a of list.filter((x) => /^(models|environments|images)\/demo-/.test(x.key ?? ""))) {
       if (dryRun) { console.log(`  [dry-run] delete asset ${a.key}`); continue; }
       try { await api("DELETE", `/api/admin/assets/${a.id}`); console.log(`  deleted asset ${a.key}`); }

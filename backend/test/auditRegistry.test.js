@@ -27,6 +27,7 @@ const EMITTED_ACTIONS = [
   "asset.preview-regenerate",
   "asset.preview-image-set",
   "asset.preview-backfill",
+  "asset.derivative-job-state-change",
   "asset.delete",
   "asset.replace",
   // product.${publish|unpublish|archive} + POST publish + duplicate

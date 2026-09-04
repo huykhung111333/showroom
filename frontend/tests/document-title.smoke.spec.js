@@ -2,7 +2,7 @@ import { expect, test } from "./clean-browser.js";
 
 test("public routes keep localized titles current and expose the favicon set", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle("Showroom 3D | Sản phẩm và không gian tương tác");
+  await expect(page).toHaveTitle("Showroom 3D | Đừng chỉ xem. Hãy bước vào.");
 
   const iconHrefs = await page
     .locator('link[rel="icon"], link[rel="apple-touch-icon"]')

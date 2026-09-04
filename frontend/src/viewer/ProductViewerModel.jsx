@@ -1,7 +1,9 @@
-import { Component, Suspense, useEffect, useMemo } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import { Box3, Vector3 } from "three";
 import { enableModelShadows } from "../canvas/modelShadows";
+import { transformProductFrame } from "../canvas/productExperienceTransform";
+import { useProductExperienceGrounding } from "../canvas/useProductExperienceGrounding";
 import {
   applyMaterialTargetHighlight,
   applyVariantOverrides,
@@ -17,6 +19,8 @@ export function ProductViewerModel({
   onSurfaceClick,
   retryToken = 0,
   selectedMaterialTargetName,
+  productTransform,
+  roomCollisionRoot,
   timedOut = false,
   url,
 }) {
@@ -33,6 +37,8 @@ export function ProductViewerModel({
           onModelReady={onModelReady}
           onSurfaceClick={onSurfaceClick}
           selectedMaterialTargetName={selectedMaterialTargetName}
+          productTransform={productTransform}
+          roomCollisionRoot={roomCollisionRoot}
           url={url}
         />
       </Suspense>
@@ -46,6 +52,8 @@ function LoadedProductModel({
   onModelReady,
   onSurfaceClick,
   selectedMaterialTargetName,
+  productTransform,
+  roomCollisionRoot,
   url,
 }) {
   const { scene } = useGLTF(url);
@@ -66,11 +74,7 @@ function LoadedProductModel({
     applyMaterialTargetHighlight(cloned, selectedMaterialTargetName);
   }, [activeColor, activeMaterial, cloned, selectedMaterialTargetName]);
 
-  useEffect(() => {
-    onModelReady?.(url);
-  }, [onModelReady, url]);
-
-  const { scale, offset } = useMemo(() => {
+  const { frame, scale, offset } = useMemo(() => {
     const box = new Box3().setFromObject(cloned);
     const size = new Vector3();
     const center = new Vector3();
@@ -78,15 +82,39 @@ function LoadedProductModel({
     box.getCenter(center);
     const largest = Math.max(size.x, size.y, size.z, 0.001);
     const modelScale = 2 / largest;
+    const scaledSize = [size.x * modelScale, size.y * modelScale, size.z * modelScale];
     return {
+      frame: {
+        center: [0, scaledSize[1] / 2, 0],
+        size: scaledSize,
+      },
       scale: modelScale,
       offset: [-center.x * modelScale, -box.min.y * modelScale, -center.z * modelScale],
     };
   }, [cloned]);
 
+  const productGroupRef = useRef(null);
+  const { position, transform } = useProductExperienceGrounding({
+    productGroupRef,
+    productTransform,
+    roomRoot: roomCollisionRoot,
+  });
+  const renderedTransform = useMemo(() => ({ ...transform, position }), [position, transform]);
+
+  useEffect(() => {
+    onModelReady?.({ frame: transformProductFrame(frame, renderedTransform), url });
+  }, [frame, onModelReady, renderedTransform, url]);
+
   return (
-    <group position={offset} scale={[scale, scale, scale]} onClick={onSurfaceClick}>
-      <primitive object={cloned} />
+    <group
+      ref={productGroupRef}
+      position={position}
+      rotation={transform.rotation}
+      scale={transform.scale}
+    >
+      <group position={offset} scale={[scale, scale, scale]} onClick={onSurfaceClick}>
+        <primitive object={cloned} />
+      </group>
     </group>
   );
 }

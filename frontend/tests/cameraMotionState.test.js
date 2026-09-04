@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createCameraMotionState, reduceCameraMotion } from "../src/camera-motion/cameraMotionState.js";
-import { createCameraMotionRuntime } from "../src/camera-motion/cameraMotionRuntime.js";
+import { createCameraMotionRuntime, resolveCameraMotionMaxDistance } from "../src/camera-motion/cameraMotionRuntime.js";
 
 test("user interaction cancels programmatic motion and blocks new motion until it ends", () => {
   let state = reduceCameraMotion(createCameraMotionState(), { type: "START", kind: "intro", requestId: "i1", track: {} });
@@ -44,4 +44,10 @@ test("runtime exposes one imperative ownership contract", () => {
   runtime.cancel("unmount");
   assert.equal(runtime.getTransitionState().cancelReason, "unmount");
   assert.ok(transitions.includes("hotspotFocus"));
+});
+
+test("wheel zoom adopts the active Experience collision cap instead of chasing the configured maximum", () => {
+  assert.equal(resolveCameraMotionMaxDistance({ maxDistance: 12, userData: { experienceCameraMaxDistance: 4.84 } }), 4.84);
+  assert.equal(resolveCameraMotionMaxDistance({ maxDistance: 12, userData: {} }), 12);
+  assert.equal(resolveCameraMotionMaxDistance({ maxDistance: 12, userData: { experienceCameraMaxDistance: 20 } }), 12);
 });

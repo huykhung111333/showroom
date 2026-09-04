@@ -200,9 +200,13 @@ test("admin displays status and runs publish lifecycle actions", async ({ page }
   expect(createResponse.ok()).toBe(true);
 
   try {
-    await openAdmin(page, "/admin/products");
+    // The product list is server-paginated; query the just-created fixture
+    // rather than depending on which 20 records happen to occupy page one.
+    await openAdmin(page, `/admin/products?q=${encodeURIComponent(productId)}`);
 
-    const row = page.locator("tr", { hasText: productId });
+    // The table intentionally presents the operator-facing product name, not
+    // its internal id (which is only used in the server-side search query).
+    const row = page.locator("tr", { hasText: "Playwright Lifecycle Product" });
     await expect(row).toContainText("Draft");
 
     // Publish/Unpublish/Archive are secondary row actions behind the

@@ -4,9 +4,10 @@ import prisma from "../src/lib/prisma.js";
 import { storageProvider } from "../src/lib/storageProvider.js";
 import { recordAuditEvent } from "../src/lib/audit.js";
 import { resolveAssetForKey } from "../src/lib/assetService.js";
+import { previewDisplayName } from "../src/lib/assetDisplayName.js";
 import {
   claimNextPreviewJob,
-  getPreviewImageKey,
+  getLegacyPreviewImageKey,
   loadPreviewJob,
   markPreviewJobFailed,
   markPreviewJobReady,
@@ -78,12 +79,13 @@ async function processOneJob() {
       assetUrl,
       timeoutMs: JOB_TIMEOUT_MS,
     });
-    const previewKey = getPreviewImageKey(job.sourceAsset);
+    const previewKey = getLegacyPreviewImageKey(job.sourceAsset);
     if (typeof storageProvider.putObject !== "function") {
       throw withCode(new Error(`Storage provider "${storageProvider.name}" does not support worker preview uploads`), "PREVIEW_STORAGE_UNSUPPORTED");
     }
     await storageProvider.putObject(previewKey, imageBuffer, "image/png");
-    const imageAsset = await resolveAssetForKey(previewKey, "IMAGE", prisma);
+    const imageAsset = await resolveAssetForKey(previewKey, "IMAGE", prisma, { allowSystemPreviewArtifact: true });
+    await prisma.asset.update({ where: { id: imageAsset.id }, data: { metadata: { ...(imageAsset.metadata ?? {}), name: previewDisplayName(job.sourceAsset) } } });
     await markPreviewJobReady(job.id, imageAsset.id, prisma);
     await recordAuditEvent({
       action: "asset.preview-job-state-change",

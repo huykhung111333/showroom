@@ -18,7 +18,7 @@ import "dotenv/config";
 const { default: prisma } = await import("../src/lib/prisma.js");
 
 const OLD_DATE = new Date("2020-01-01T00:00:00.000Z");
-const COUNT = 25; // enough for 2 pages at page-size 20
+const COUNT = 40; // two full pages at the default page-size of 20
 
 const isClean = process.argv.includes("--clean");
 
@@ -193,10 +193,9 @@ console.log(`Assets:       ${assetsCreated} created  (${COUNT - assetsCreated} a
 // ── 5. Audit Log ───────────────────────────────────────────────────────────
 // Sorted by createdAt desc → set createdAt = 2020 so test events sink to the
 // bottom behind all real events.
-// Use COUNT * 2 = 50 records so that even with the default page of 100 the
-// test records don't crowd out real events at the top.
+// Keep the audit dataset aligned with the other list screens.
 
-const AUDIT_COUNT = COUNT * 2; // 50 events
+const AUDIT_COUNT = COUNT;
 const existingRequestIds = new Set(
   (await prisma.auditEvent.findMany({
     where: { requestId: { startsWith: "test-data-request-" } },

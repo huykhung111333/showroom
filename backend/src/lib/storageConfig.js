@@ -63,6 +63,7 @@ export function parseStorageConfig(env = process.env) {
         R2_BUCKET_NAME: requiredR2String,
         R2_ACCESS_KEY_ID: publicReadOnly ? z.string().optional() : requiredR2String,
         R2_SECRET_ACCESS_KEY: publicReadOnly ? z.string().optional() : requiredR2String,
+        R2_SESSION_TOKEN: z.string().trim().min(1).optional(),
         R2_PUBLIC_BASE_URL: requiredR2String.url(),
       })
       .parse(env);
@@ -71,6 +72,7 @@ export function parseStorageConfig(env = process.env) {
       bucketName: r2.R2_BUCKET_NAME,
       accessKeyId: r2.R2_ACCESS_KEY_ID,
       secretAccessKey: r2.R2_SECRET_ACCESS_KEY,
+      sessionToken: r2.R2_SESSION_TOKEN,
       publicBaseUrl: r2.R2_PUBLIC_BASE_URL.replace(/\/+$/, ""),
       publicReadOnly,
     };

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 
 process.env.ADMIN_API_KEY ??= "test-admin-key";
@@ -37,6 +37,12 @@ before(async () => {
       return { key, extension: key.slice(key.lastIndexOf(".")), ...object };
     },
     readHeader: async (key) => objects.get(key)?.header ?? Buffer.alloc(0),
+    hashObject: async (key) => {
+      const object = objects.get(key);
+      if (!object) throw new MissingStorageObjectError(key);
+      const body = object.header ?? Buffer.alloc(0);
+      return { sizeBytes: body.length, sha256: createHash("sha256").update(body).digest("hex") };
+    },
     createPresignedUpload: async ({ key, contentType, expiresIn }) => ({
       url: `https://upload.invalid/${key}`,
       method: "PUT",
@@ -98,6 +104,7 @@ test("upload sessions are idempotent and create an Asset only after validation",
     key: uniqueKey(),
     kind: "MODEL",
     filename: "session-model.glb",
+    name: "Session model",
     declaredSizeBytes: 12,
     declaredContentType: "model/gltf-binary",
   };
@@ -153,6 +160,16 @@ test("upload sessions are idempotent and create an Asset only after validation",
   assert.equal(completed.response.status, 200, JSON.stringify(completed.body));
   assert.equal(completed.body.status, "COMPLETED");
   assert.equal(completed.body.asset.status, "READY");
+  assert.equal(completed.body.asset.metadata.name, input.name);
+  const storedAsset = await prisma.asset.findUniqueOrThrow({
+    where: { id: completed.body.asset.id },
+    select: { contentSha256: true },
+  });
+  assert.equal(
+    storedAsset.contentSha256,
+    createHash("sha256").update(validObject().header).digest("hex"),
+    "upload sessions must persist the fingerprint required by Preview V2",
+  );
   assert.equal(objects.has(stagingKey), true, "staging remains until upload capability drain and sweeper reconciliation");
   assert.equal(objects.has(completed.body.asset.key), true);
 

@@ -50,6 +50,7 @@ scripts/smoke-output/
 
 # Local storage staging area
 backend/storage/
+backend/.e2e-storage/
 
 # External agent-skill checkouts are not project source.
 agent-skills/

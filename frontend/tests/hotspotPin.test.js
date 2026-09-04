@@ -45,6 +45,10 @@ describe("HotspotPin HTML marker", () => {
     assert.ok(!/distanceFactor/.test(pinSource), "must not set distanceFactor so the pin stays a fixed pixel size");
   });
 
+  it("stays below editor overlays and loading surfaces", () => {
+    assert.match(pinSource, /<Html\s+position=\{position\}\s+center\s+zIndexRange=\{\[9, 0\]\}/, "HTML markers must not use drei's high default z-index range");
+  });
+
   it("centers numbered marker content without line-height offsets", () => {
     const block = ruleBlock(".pv-hotspot-pin.is-shape-numbered .pv-hotspot-pin__core,\r\n.pe-hotspot-pin.is-shape-numbered .pe-hotspot-pin__core")
       ?? ruleBlock(".pv-hotspot-pin.is-shape-numbered .pv-hotspot-pin__core,\n.pe-hotspot-pin.is-shape-numbered .pe-hotspot-pin__core");

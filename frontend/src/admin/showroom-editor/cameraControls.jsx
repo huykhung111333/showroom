@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { CANVAS_TOOLS, isTypingTarget } from "../../showroom-v2/editorInteraction";
+import { yawPitchToDirection } from "../../showroom-v2/waypointNavigation";
+import { rotateWaypointPreviewPose } from "./waypointPreview";
 
 const WASD_KEYS = Object.freeze({ KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0] });
 const CAMERA_PAN_SPEED = 0.9;
@@ -134,6 +136,65 @@ export function EditorCameraController({
       invalidate();
     }
   });
+
+  return null;
+}
+
+// Orbit controls are intentionally disabled while authoring a waypoint view:
+// orbiting would move the camera away from the visitor's actual waypoint.
+export function WaypointPreviewCameraController({ active, onGestureChange, poseRef }) {
+  const { camera, gl, invalidate } = useThree();
+
+  useEffect(() => {
+    if (!active || !poseRef.current) return undefined;
+    const dom = gl.domElement;
+    let dragging = false;
+    let last = null;
+
+    function applyPose(pose) {
+      const direction = yawPitchToDirection(pose.yaw, pose.pitch);
+      camera.position.fromArray(pose.position);
+      camera.lookAt(
+        pose.position[0] + direction[0],
+        pose.position[1] + direction[1],
+        pose.position[2] + direction[2],
+      );
+      invalidate();
+    }
+
+    function onPointerDown(event) {
+      if (event.button !== 0) return;
+      dragging = true;
+      last = { x: event.clientX, y: event.clientY };
+      onGestureChange?.((current) => ({ ...current, dragging: true }));
+    }
+
+    function onPointerMove(event) {
+      if (!dragging || !last || !poseRef.current) return;
+      const next = rotateWaypointPreviewPose(poseRef.current, event.clientX - last.x, event.clientY - last.y);
+      last = { x: event.clientX, y: event.clientY };
+      poseRef.current = next;
+      applyPose(next);
+    }
+
+    function onPointerUp() {
+      if (!dragging) return;
+      dragging = false;
+      last = null;
+      onGestureChange?.((current) => ({ ...current, dragging: false }));
+    }
+
+    applyPose(poseRef.current);
+    dom.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      dom.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      onGestureChange?.((current) => ({ ...current, dragging: false }));
+    };
+  }, [active, camera, gl, invalidate, onGestureChange, poseRef]);
 
   return null;
 }

@@ -7,12 +7,13 @@ import {
   serializeProduct,
 } from "../lib/productLifecycle.js";
 import { assertReadyAsset } from "../lib/assetService.js";
+import { previewJobInclude } from "../lib/assetPreviewService.js";
 import { assertProductDraftReferencesAccessible } from "../lib/productReferenceAccess.js";
 import { publishProductDraft, serializeProductForEditor } from "../lib/productDraftService.js";
 import { statusCounts } from "../lib/statusCounts.js";
 import { requireAdminApiKeyForAllMethods } from "../middleware/auth.js";
 import { assertReferencedResourceAccess, assertResourceAccess } from "../middleware/authz.js";
-import { resourceScopeWhere } from "../lib/authz.js";
+import { canAccessResource, resourceScopeWhere } from "../lib/authz.js";
 import { ApiError, asyncHandler } from "../middleware/errors.js";
 
 const PRODUCT_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"];
@@ -31,12 +32,15 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const { limit, offset } = parsePagination(req.query);
-    // When the caller explicitly provides pagination params, return a page
-    // object { data, total, limit, offset } so the client can display a
-    // correct total count and navigate pages. Without explicit params the
-    // response stays as a plain array for backward-compat callers (editor).
-    const paginate = req.query.limit !== undefined || req.query.offset !== undefined;
-    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 200) : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
+    if (status && !PRODUCT_STATUSES.includes(status)) {
+      throw new ApiError(400, "Invalid product status");
+    }
+    if (req.query.missingPreview !== undefined && req.query.missingPreview !== "true") {
+      throw new ApiError(400, "Invalid missing preview filter");
+    }
+    const missingPreview = req.query.missingPreview === "true";
     // Combined via AND (not a flat spread) because resourceScopeWhere() and the
     // q-search condition below each need their own OR clause — spreading both
     // into one object literal would have the later `OR` key silently overwrite
@@ -44,11 +48,16 @@ router.get(
     const where = {
       AND: [
         resourceScopeWhere(req.actor),
-        ...(req.query.status ? [{ status: req.query.status }] : []),
+        ...(status ? [{ status }] : []),
         ...(req.query.assetId ? [{ modelAssetId: req.query.assetId }] : []),
-        // Matches the admin-side search fields already exposed client-side
-        // (name, id) before this endpoint took over search server-side.
-        ...(q ? [{ OR: [{ name: { contains: q, mode: "insensitive" } }, { id: { contains: q, mode: "insensitive" } }] }] : []),
+        ...(missingPreview ? [{ thumbnailAssetId: null }] : []),
+        // Draft list projections prevent unpublished metadata from leaking via
+        // Product, while still making the visible admin name searchable.
+        ...(q ? [{ OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { id: { contains: q, mode: "insensitive" } },
+          { draft: { is: { listName: { contains: q, mode: "insensitive" } } } },
+        ] }] : []),
       ],
     };
     // Sort from an allowlist only — never interpolate arbitrary columns.
@@ -58,33 +67,23 @@ router.get(
     // A single-column sort ties on repeated values (e.g. many products sharing
     // a status), which reshuffles rows across offset pages. Break ties on the
     // unique id so pagination stays stable regardless of sortField — same
-    // convention as Organizations/Users/Assets. The unpaginated (editor
-    // asset-picker) fallback keeps its original fixed order since it has no
-    // sort/order UI to drive it.
-    const orderBy = paginate ? [{ [sortField]: sortOrder }, { id: "asc" }] : { createdAt: "desc" };
-
-    if (paginate) {
-      const [products, total] = await Promise.all([
-        prisma.product.findMany({
-          where,
-          orderBy,
-          take: limit,
-          skip: offset,
-          include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true },
-        }),
-        prisma.product.count({ where }),
-      ]);
-      res.json({ data: products.map((product) => serializeProduct(req, product)), total, limit, offset });
-    } else {
-      const products = await prisma.product.findMany({
+    // convention as Organizations/Users/Assets.
+    const orderBy = sortField === "name"
+      ? [{ draft: { listName: sortOrder } }, { name: sortOrder }, { id: "asc" }]
+      : sortField === "updatedAt"
+        ? [{ draft: { updatedAt: sortOrder } }, { updatedAt: sortOrder }, { id: "asc" }]
+        : [{ [sortField]: sortOrder }, { id: "asc" }];
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({
         where,
         orderBy,
         take: limit,
         skip: offset,
-        include: { modelAsset: true, thumbnailAsset: true, publishedConfig: true },
-      });
-      res.json(products.map((product) => serializeProduct(req, product)));
-    }
+        include: { modelAsset: { include: previewJobInclude }, thumbnailAsset: true, publishedConfig: true, draft: { select: { configSnapshot: true, listName: true, listDescription: true, revision: true, updatedAt: true } } },
+      }),
+      prisma.product.count({ where }),
+    ]);
+    res.json({ data: products.map((product) => serializeProductList(req, product)), total, limit, offset });
   }),
 );
 
@@ -216,6 +215,39 @@ async function updateProductStatus(id, status, publishedAt) {
     data: { status, publishedAt },
     include: { modelAsset: true, thumbnailAsset: true },
   });
+}
+
+function serializeProductList(req, product) {
+  const serialized = serializeProduct(req, product);
+  const snapshot = product.draft?.configSnapshot;
+  const canWrite = canAccessResource(req.actor, product, "write");
+  const canPublish = canAccessResource(req.actor, product, "publish");
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return { ...serialized, draftRevision: product.draft?.revision ?? 0, canWrite, canPublish };
+  }
+
+  const name = typeof product.draft?.listName === "string" && product.draft.listName.trim()
+    ? product.draft.listName.trim()
+    : typeof snapshot.name === "string" && snapshot.name.trim()
+      ? snapshot.name.trim()
+    : serialized.name;
+  const hasDraftDescription = typeof product.draft?.listDescription === "string" || product.draft?.listDescription === null
+    ? product.draft?.listDescription !== undefined
+    : Object.prototype.hasOwnProperty.call(snapshot, "description")
+      && (typeof snapshot.description === "string" || snapshot.description === null);
+  const description = product.draft?.listDescription !== undefined
+    ? product.draft.listDescription
+    : snapshot.description;
+
+  return {
+    ...serialized,
+    name,
+    ...(hasDraftDescription ? { description } : {}),
+    updatedAt: product.draft?.updatedAt ?? serialized.updatedAt,
+    draftRevision: product.draft?.revision ?? 0,
+    canWrite,
+    canPublish,
+  };
 }
 
 export default router;

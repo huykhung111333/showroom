@@ -2,8 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const pageSource = readFileSync(
-  new URL("../src/admin/ShowroomEditorPage.jsx", import.meta.url),
+const workspacePanelSource = readFileSync(
+  new URL("../src/admin/showroom-editor/ShowroomEditorWorkspacePanels.jsx", import.meta.url),
+  "utf8",
+);
+const lightingControllerSource = readFileSync(
+  new URL("../src/admin/showroom-editor/useShowroomLightingController.js", import.meta.url),
+  "utf8",
+);
+const sceneWorkspaceStateSource = readFileSync(
+  new URL("../src/admin/showroom-editor/useShowroomSceneWorkspaceState.js", import.meta.url),
+  "utf8",
+);
+const sceneRuntimeSource = readFileSync(
+  new URL("../src/admin/showroom-editor/ShowroomEditorSceneRuntime.jsx", import.meta.url),
   "utf8",
 );
 const panelSource = readFileSync(
@@ -24,12 +36,12 @@ const en = JSON.parse(readFileSync(
 ));
 
 test("editor owns local point lights outside the ceiling-light collection", () => {
-  assert.match(pageSource, /normalizeLocalLights\(config\.lightingConfig\?\.localLights\)/);
-  assert.match(pageSource, /localLights=\{localLights\}/);
-  assert.match(pageSource, /handleUpdateSelectedLight/);
-  assert.match(pageSource, /selectedLightKind === "local"/);
-  assert.match(pageSource, /handleSelectLight\(lightId,\s*lightKind\)/);
-  assert.match(pageSource, /handleSelectLight\(nextLight\.id,\s*"local"\)/);
+  assert.match(sceneWorkspaceStateSource, /normalizeLocalLights\(config\.lightingConfig\?\.localLights\)/);
+  assert.match(workspacePanelSource, /localLights=\{s\.localLights\}/);
+  assert.match(lightingControllerSource, /handleUpdateSelectedLight/);
+  assert.match(sceneWorkspaceStateSource, /selectedLightKind === "local"/);
+  assert.match(sceneRuntimeSource, /handleSelectLight\(lightId,\s*lightKind\)/);
+  assert.match(lightingControllerSource, /handleSelectLight\(nextLight\.id,\s*"local"\)/);
   assert.match(panelSource, /localLights\.map\(\(light\)/);
   assert.match(panelSource, /onAddLocalLight/);
 });

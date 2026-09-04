@@ -1,7 +1,8 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, GripVertical, Move, Play, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Box, GripVertical, MapPin, Move, Play, Trash2, X } from "lucide-react";
 import { getAnchorLabel } from "../../canvas/hotspotAnchors";
+import { ActionMenu } from "../primitives/ActionMenu.jsx";
 import { useProductEditorStore } from "../../stores/useProductEditorStore";
 import { EditorIconButton } from "./EditorIconButton";
 
@@ -15,6 +16,8 @@ export function HotspotPanel() {
   const movingHotspotLocalId = useProductEditorStore((s) => s.movingHotspotLocalId);
   const startMovingHotspot = useProductEditorStore((s) => s.startMovingHotspot);
   const stopMovingHotspot = useProductEditorStore((s) => s.stopMovingHotspot);
+  const placementMode = useProductEditorStore((s) => s.hotspotPlacementMode);
+  const setHotspotPlacementMode = useProductEditorStore((s) => s.setHotspotPlacementMode);
   const previewHotspot = useProductEditorStore((s) => s.previewHotspot);
   const reorderHotspots = useProductEditorStore((s) => s.reorderHotspots);
   const updateConfig = useProductEditorStore((s) => s.updateConfig);
@@ -35,14 +38,49 @@ export function HotspotPanel() {
     dragIndexRef.current = null;
   }
 
+  function startPlacement(mode) {
+    stopMovingHotspot();
+    setHotspotPlacementMode(mode);
+  }
+
   return (
     <div className="pe-hotspot-inspector">
       <div className="pe-hotspot-head">
-        <div>
-          <h3 className="pe-panel-title">{t("hotspotPanel.title")}</h3>
-          <span>{hotspots.length}/50</span>
-        </div>
+        <h3 className="pe-panel-title">{t("hotspotPanel.title")}</h3>
+        <span>{hotspots.length}/50</span>
       </div>
+
+      <section className="pe-hotspot-group">
+        <div className="pe-hotspot-place-card">
+          <button
+            type="button"
+            className={placementMode === "surface" ? "is-active" : ""}
+            disabled={hotspots.length >= 50}
+            onClick={() => startPlacement("surface")}
+          >
+            <MapPin size={14} strokeWidth={2} />
+            {t("hotspotPanel.addHotspot")}
+          </button>
+          <button
+            type="button"
+            className={placementMode === "floor" ? "is-active" : ""}
+            disabled={hotspots.length >= 50}
+            onClick={() => startPlacement("floor")}
+          >
+            <Box size={14} strokeWidth={2} />
+            {t("hotspotPanel.floor")}
+          </button>
+          {placementMode !== "idle" && (
+            <EditorIconButton
+              aria-label={t("hotspotPanel.cancelPlacement")}
+              onClick={() => setHotspotPlacementMode("idle")}
+              tooltip={t("hotspotPanel.cancelPlacement")}
+            >
+              <X size={14} strokeWidth={2} />
+            </EditorIconButton>
+          )}
+        </div>
+      </section>
 
       <section className="pe-hotspot-group">
         <div className="pe-hotspot-group__header">
@@ -56,24 +94,34 @@ export function HotspotPanel() {
             <Play size={14} strokeWidth={2} />
           </EditorIconButton>
         </div>
-        <label className="pe-hotspot-edit-toggle">
-          <input
-            checked={hotspotNavigation.enabled === true}
-            onChange={(event) => updateConfig({ hotspotNavigation: { ...hotspotNavigation, enabled: event.target.checked } })}
-            type="checkbox"
-          />
-          <span>{t("hotspotPanel.enableNavigation")}</span>
-        </label>
-        <label className="pe-hotspot-edit-toggle">
-          <input
-            checked={hotspotNavigation.showNumbers !== false}
-            disabled={!hotspotNavigation.enabled}
-            onChange={(event) => updateConfig({ hotspotNavigation: { ...hotspotNavigation, showNumbers: event.target.checked } })}
-            type="checkbox"
-          />
-          <span>{t("hotspotPanel.showNumbers")}</span>
-        </label>
-        <p className="pe-hotspot-inline-hint">{t("hotspotPanel.navigationHint")}</p>
+        <div className="pe-hotspot-navigation-card">
+          <label className="pe-hotspot-navigation-control">
+            <input
+              className="pe-hotspot-navigation-checkbox"
+              checked={hotspotNavigation.enabled === true}
+              onChange={(event) => updateConfig({ hotspotNavigation: { ...hotspotNavigation, enabled: event.target.checked } })}
+              type="checkbox"
+            />
+            <span className="pe-hotspot-navigation-copy">
+              <strong>{t("hotspotPanel.enableNavigation")}</strong>
+              <small>{t("hotspotPanel.navigationDescription")}</small>
+            </span>
+          </label>
+          <label className={`pe-hotspot-navigation-control is-dependent${!hotspotNavigation.enabled ? " is-disabled" : ""}`}>
+            <input
+              className="pe-hotspot-navigation-checkbox"
+              checked={hotspotNavigation.showNumbers !== false}
+              disabled={!hotspotNavigation.enabled}
+              onChange={(event) => updateConfig({ hotspotNavigation: { ...hotspotNavigation, showNumbers: event.target.checked } })}
+              type="checkbox"
+            />
+            <span className="pe-hotspot-navigation-copy">
+              <strong>{t("hotspotPanel.showNumbers")}</strong>
+              <small>{t("hotspotPanel.showNumbersDescription")}</small>
+            </span>
+          </label>
+          <p className="pe-hotspot-navigation-hint">{t("hotspotPanel.navigationHint")}</p>
+        </div>
       </section>
 
       <section className="pe-hotspot-group">
@@ -131,7 +179,7 @@ function HotspotListItem({ anchorStatus, clickCount, hotspot, index, itemCount, 
 
   return (
     <li
-      className={`pe-hotspot-card-item${selected ? " is-active" : ""}${moving ? " is-moving" : ""}${anchorStatus?.resolved === false ? " has-anchor-fallback" : ""}`}
+      className={`pe-hotspot-card-item${selected ? " is-active" : ""}${moving ? " is-moving" : ""}${hotspot.focus?.customized === true ? " has-saved-focus" : ""}`}
       draggable
       onDragStart={() => onDragStart(index)}
       onDragOver={(event) => event.preventDefault()}
@@ -147,10 +195,8 @@ function HotspotListItem({ anchorStatus, clickCount, hotspot, index, itemCount, 
           <GripVertical size={14} strokeWidth={2} />
         </span>
         <span className="pe-hotspot-card-index" style={markerStyle}>{index + 1}</span>
-        <span className="pe-hotspot-card-main">
-          <strong>{title}</strong>
-          <small>{t(resolveActionLabelKey(hotspot))} - {anchorLabel}</small>
-        </span>
+        <strong className="pe-hotspot-card-title">{title}</strong>
+        <small className="pe-hotspot-card-meta">{t(resolveActionLabelKey(hotspot))} - {anchorLabel}</small>
         {clickCount > 0 && (
           <span
             aria-label={t("hotspotPanel.clickCount", { count: clickCount })}
@@ -162,52 +208,41 @@ function HotspotListItem({ anchorStatus, clickCount, hotspot, index, itemCount, 
         )}
       </button>
       <div className="pe-hotspot-card-actions">
-        <EditorIconButton
-          aria-label={t("hotspotPanel.moveHotspotUp", { title })}
-          disabled={index === 0}
-          tooltip={t("hotspotPanel.moveHotspotUp", { title })}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMove(index, index - 1);
-          }}
-        >
-          <ArrowUp size={14} strokeWidth={2} />
-        </EditorIconButton>
-        <EditorIconButton
-          aria-label={t("hotspotPanel.moveHotspotDown", { title })}
-          disabled={index === itemCount - 1}
-          tooltip={t("hotspotPanel.moveHotspotDown", { title })}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMove(index, index + 1);
-          }}
-        >
-          <ArrowDown size={14} strokeWidth={2} />
-        </EditorIconButton>
-        <EditorIconButton
-          className={moving ? "is-active" : ""}
-          aria-label={moving ? t("hotspotPanel.cancelMove") : t("hotspotPanel.moveHotspot")}
-          tooltip={moving ? t("hotspotPanel.cancelMove") : t("hotspotPanel.moveHotspot")}
-          onClick={(event) => {
-            event.stopPropagation();
-            if (moving) stopMovingHotspot();
-            else startMovingHotspot(hotspotId);
-          }}
-        >
-          <Move size={14} strokeWidth={2} />
-        </EditorIconButton>
-        <EditorIconButton
-          className="pe-hotspot-card-remove"
-          aria-label={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
-          tooltip={t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") })}
-          tone="danger"
-          onClick={(event) => {
-            event.stopPropagation();
-            removeHotspot(hotspotId);
-          }}
-        >
-          <Trash2 size={14} strokeWidth={2} />
-        </EditorIconButton>
+        <ActionMenu
+          label={t("hotspotPanel.moreActions", { title })}
+          items={[
+            {
+              key: "move-up",
+              label: t("hotspotPanel.moveHotspotUp", { title }),
+              icon: ArrowUp,
+              disabled: index === 0,
+              onSelect: () => onMove(index, index - 1),
+            },
+            {
+              key: "move-down",
+              label: t("hotspotPanel.moveHotspotDown", { title }),
+              icon: ArrowDown,
+              disabled: index === itemCount - 1,
+              onSelect: () => onMove(index, index + 1),
+            },
+            {
+              key: "move",
+              label: moving ? t("hotspotPanel.cancelMove") : t("hotspotPanel.moveHotspot"),
+              icon: Move,
+              onSelect: () => {
+                if (moving) stopMovingHotspot();
+                else startMovingHotspot(hotspotId);
+              },
+            },
+            {
+              key: "remove",
+              label: t("hotspotPanel.removeHotspot", { title: hotspot.title || t("hotspotPanel.hotspot") }),
+              icon: Trash2,
+              danger: true,
+              onSelect: () => removeHotspot(hotspotId),
+            },
+          ]}
+        />
       </div>
     </li>
   );

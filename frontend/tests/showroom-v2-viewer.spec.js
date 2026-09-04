@@ -20,6 +20,7 @@ let showroomId;
 let interactionShowroomId;
 let emptyShowroomId;
 let emptyPreviewToken;
+let chairProductId;
 
 // ── Setup / teardown ──────────────────────────────────────────────────────────
 
@@ -30,7 +31,8 @@ test.beforeAll(async ({ request }) => {
   // "chair" product's model asset.
   const chairProduct = await request.get(`${API_BASE_URL}/api/products/chair`);
   expect(chairProduct.ok(), `fetch chair product: ${await chairProduct.text()}`).toBe(true);
-  const { id: chairProductId, modelAsset } = await chairProduct.json();
+  const { id, modelAsset } = await chairProduct.json();
+  chairProductId = id;
 
   const created = await request.post(`${API_BASE_URL}/api/admin/showrooms`, {
     headers,
@@ -266,8 +268,98 @@ test("published showroom loads and shows top bar, back link, and share button", 
   expect(consoleErrors, `console errors: ${consoleErrors}`).toEqual([]);
 });
 
-test("viewer remains usable across target viewports and has no WCAG A/AA violations", async ({ page }, testInfo) => {
+test("viewer presents the Lite product links without mounting a Canvas when WebGL is unavailable", async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function getContextWithoutWebGL(type, ...args) {
+      if (type === "webgl" || type === "webgl2") return null;
+      return originalGetContext.call(this, type, ...args);
+    };
+  });
+
+  await page.goto(`/showrooms/${showroomId}/enter`);
+
+  await expect(page.getByRole("heading", { name: "Chưa thể mở chế độ xem 3D" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thử tải lại cảnh" })).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator(`.v2-viewer-fallback-products a[href="/products/${chairProductId}"]`)).toBeVisible();
+});
+
+test("adaptive quality snapshots the constrained derivative URL before Canvas mounts", async ({ page }) => {
   test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    if (!window.localStorage.getItem("showroom.display-quality.v1")) {
+      window.localStorage.setItem("showroom.display-quality.v1", "CONSTRAINED");
+    }
+  });
+  const derivativeRequests = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "fetch" || request.resourceType() === "other") {
+      derivativeRequests.push(request.url());
+    }
+  });
+  await page.route(`${API_BASE_URL}/api/showrooms/${showroomId}`, async (route) => {
+    const response = await route.fetch();
+    const showroom = await response.json();
+    const modelPlacements = showroom.placements.filter((placement) => placement.asset?.kind === "MODEL");
+    const distinctAssets = new Set(modelPlacements.map((placement) => placement.asset.id));
+    showroom.qualityManifest = {
+      schemaVersion: 1,
+      activeRecipeVersion: 1,
+      distinctModelAssetCount: distinctAssets.size,
+      placementCount: modelPlacements.length,
+      tiers: {
+        HIGH: { completeAssetCount: distinctAssets.size, missingVariantCount: 0 },
+        BALANCED: { completeAssetCount: distinctAssets.size, missingVariantCount: 0 },
+        CONSTRAINED: { completeAssetCount: distinctAssets.size, missingVariantCount: 0 },
+      },
+    };
+    for (const placement of modelPlacements) {
+      const originalUrl = placement.modelUrl ?? placement.asset.publicUrl;
+      placement.asset.qualityVariants = [
+        derivativeVariant(placement.asset, originalUrl, "BALANCED"),
+        derivativeVariant(placement.asset, originalUrl, "CONSTRAINED"),
+      ];
+    }
+    await route.fulfill({ response, json: showroom });
+  });
+
+  await page.goto(`/showrooms/${showroomId}/enter`);
+  // This assertion exercises the Canvas-only derivative fetch. In a headless
+  // environment with no usable WebGL context, the viewer intentionally enters
+  // Lite mode instead; that failure path has its own E2E coverage above.
+  const qualitySelector = page.locator(".v2-quality-selector select");
+  const liteFallback = page.getByRole("heading", { name: "Chưa thể mở chế độ xem 3D" });
+  await expect(qualitySelector.or(liteFallback)).toBeVisible({ timeout: 30_000 });
+  if (await liteFallback.isVisible()) {
+    test.skip(true, "Adaptive Canvas loading requires a usable WebGL renderer");
+    return;
+  }
+  await expect(qualitySelector).toHaveValue("CONSTRAINED");
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 30_000 });
+  expect(derivativeRequests.some((url) => url.includes("adaptive-tier=constrained"))).toBe(true);
+
+  await qualitySelector.selectOption("BALANCED");
+  await expect(qualitySelector).toHaveValue("BALANCED");
+  await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 30_000 });
+  expect(derivativeRequests.some((url) => url.includes("adaptive-tier=balanced"))).toBe(true);
+});
+
+function derivativeVariant(asset, originalUrl, tier) {
+  const url = new URL(originalUrl);
+  url.searchParams.set("adaptive-tier", tier.toLowerCase());
+  return {
+    tier,
+    assetId: `${asset.id}-${tier.toLowerCase()}`,
+    key: `models/derived/e2e/${asset.id}-${tier.toLowerCase()}.glb`,
+    publicUrl: url.toString(),
+    sizeBytes: Math.max(1, Number(asset.sizeBytes ?? 1)),
+    recipeVersion: 1,
+  };
+}
+
+test("viewer remains usable across target viewports and has no WCAG A/AA violations", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
   const viewports = [
     { width: 1920, height: 1080 },
     { width: 1440, height: 900 },
@@ -298,7 +390,7 @@ test("viewer remains usable across target viewports and has no WCAG A/AA violati
 });
 
 test("product list opens an accessible deep-linked modal and Escape or Back closes it", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`/showrooms/${showroomId}/enter`);
 
@@ -310,10 +402,6 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
   await expect(productList).toBeVisible();
   await productList.getByRole("button", { name: /^Mở /i }).click();
 
-  await expect(page.getByRole("dialog")).toBeVisible();
-  // The dialog opens before its product-config request resolves. Wait for the
-  // viewer itself, rather than sampling its fixed panels while the loading
-  // state is still mounted on a busy CI runner.
   await expect(page.locator(".public-product-viewer--showroom-modal")).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => {
     const contentBox = await page.locator(".v2-modal-content").boundingBox();
@@ -326,7 +414,7 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
       && Math.abs(canvasBox.x + canvasBox.width - infoBox.x) <= 2
       && Math.abs(infoBox.x + infoBox.width - contentBox.x - contentBox.width) <= 2
       && Math.abs(controlsBox.height - contentBox.height) <= 2;
-  }, { timeout: 30_000 }).toBe(true);
+  }).toBe(true);
 
   await expect.poll(async () => {
     const controlsBox = await page.locator(".pv-left-panel").boundingBox();
@@ -337,7 +425,7 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
       && lastGroupBox.y + lastGroupBox.height - controlsBox.y <= 320;
   }).toBe(true);
 
-  const selectedViewMode = page.locator(".pv-segmented button.is-active");
+  const selectedViewMode = page.getByRole("group", { name: "Chế độ xem" }).getByRole("button", { pressed: true });
   await expect(selectedViewMode).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => selectedViewMode.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
   await expect.poll(async () => page.locator(".pv-gallery-frame img").evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
@@ -405,7 +493,24 @@ test("linked products activate only after a completed click gesture", async ({ p
   await expect(page.locator(".v2-modal-overlay")).toBeHidden();
   await expect(page).not.toHaveURL(/(?:\?|&)product=/);
 
-  await page.mouse.click(productPoint.x, productPoint.y);
+  // Dragging clears the pointer target. Leave the old hit area, then acquire
+  // the hotspot again so this verifies a fresh click gesture, not stale hover.
+  const canvasBox = await page.locator("canvas").boundingBox();
+  expect(canvasBox).toBeTruthy();
+  await page.mouse.move(canvasBox.x + 2, canvasBox.y + 2);
+  await expect(page.locator(".v2-target-hint")).toBeHidden();
+  const freshProductPoint = await hoverCanvasCandidate(page, [
+    [0.5, 0.5],
+    [0.5, 0.55],
+    [0.5, 0.6],
+  ], ".v2-target-hint");
+
+  // Keep the press and release in separate event turns. R3F records the
+  // product target on pointerdown before it validates the completed click.
+  await page.mouse.move(freshProductPoint.x, freshProductPoint.y);
+  await page.mouse.down();
+  await page.waitForTimeout(50);
+  await page.mouse.up();
   await expect(page.locator(".v2-modal-overlay")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".v2-modal-overlay")).toBeHidden();

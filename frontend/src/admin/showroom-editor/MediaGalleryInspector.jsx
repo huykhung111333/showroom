@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Camera, Eye, Image, ImagePlus, Pencil, Search, Star, Trash2, X } from "lucide-react";
+import { Modal } from "../AdminCommon";
 import { AssetPreviewThumb, ImageLightbox, ShowroomAssetUpload } from "./MediaAssetWidgets";
+import { PanelMeta, PanelNotice } from "./InspectorFields";
 import { displayGalleryTitle, normalizeGallery, prettyAssetTitle } from "../../stores/mediaGallery.js";
 import { upsertAsset } from "../showroomEditorHelpers";
 
@@ -53,7 +55,7 @@ export function MediaGalleryInspector({
         <div>
           <h2 className="v2-inspector-title">{t("mediaPanel.galleryTitle")}</h2>
           <div className="v2-inspector-heading-row__meta">
-            <p>{t("mediaPanel.galleryCount", { count: galleryItems.length })}</p>
+            <PanelMeta label={t("mediaPanel.galleryTitle")} value={t("mediaPanel.galleryCount", { count: galleryItems.length })} />
             <button type="button" className="v2-toolbar-btn" onClick={onCaptureGalleryImage}>
               <Camera size={13} /> {t("mediaPanel.captureImage")}
             </button>
@@ -94,7 +96,7 @@ export function MediaGalleryInspector({
                   {displayGalleryTitle(item)}
                 </span>
                 {isThumbnail && (
-                  <span className="v2-media-gallery-row__badge" title={t("mediaPanel.thumbnailBadge")}>
+                  <span className="v2-media-gallery-row__badge" aria-label={t("mediaPanel.thumbnailBadge")} title={t("mediaPanel.thumbnailBadge")}>
                     <Star size={10} />
                   </span>
                 )}
@@ -178,7 +180,7 @@ function MediaLibrarySection({
       <div className="v2-media-section__head">
         <div>
           <strong>{t("mediaPanel.libraryTitle")}</strong>
-          <small>{t("mediaPanel.libraryHint")}</small>
+          <PanelNotice tone="info">{t("mediaPanel.libraryHint")}</PanelNotice>
         </div>
       </div>
       <ShowroomAssetUpload
@@ -225,9 +227,11 @@ function MediaLibrarySection({
               <span className="v2-media-library__title" title={asset.metadata?.name || asset.key}>
                 {prettyAssetTitle(asset) || asset.id}
               </span>
-              <span className="v2-media-library__status">
-                {usedElsewhere ? t("mediaPanel.usedElsewhere") : t("mediaPanel.unused")}
-              </span>
+              <PanelMeta
+                className="v2-media-library__status"
+                label={t("mediaPanel.usage")}
+                value={usedElsewhere ? t("mediaPanel.usedElsewhere") : t("mediaPanel.unused")}
+              />
               <div className="v2-media-library__actions">
                 {inGallery ? (
                   <button
@@ -267,9 +271,9 @@ function MediaLibrarySection({
           );
         })}
         {assets.length > 0 && filteredAssets.length === 0 && (
-          <p className="v2-panel-msg">{t("scenePanel.noAssetsMatchQuery", { query })}</p>
+          <PanelNotice tone="info">{t("scenePanel.noAssetsMatchQuery", { query })}</PanelNotice>
         )}
-        {assets.length === 0 && <p className="v2-panel-msg">{t("thumbnailPanel.noImages")}</p>}
+        {assets.length === 0 && <PanelNotice tone="info">{t("thumbnailPanel.noImages")}</PanelNotice>}
       </div>
     </section>
   );
@@ -279,23 +283,17 @@ function GalleryItemEditModal({ item, onChange, onClose }) {
   const { t } = useTranslation("showroomEditor");
   const titleInputRef = useRef(null);
 
-  useEffect(() => {
-    titleInputRef.current?.focus();
-    function handleKeyDown(event) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
   return (
-    <div className="v2-gallery-edit-overlay" onClick={onClose}>
+    <Modal
+      title={t("mediaPanel.editItemTitle")}
+      variant="bare"
+      className="v2-gallery-edit-modal"
+      overlayClassName="v2-gallery-edit-overlay"
+      initialFocusRef={titleInputRef}
+      onClose={onClose}
+    >
       <div
-        className="v2-gallery-edit-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("mediaPanel.editItemTitle")}
-        onClick={(event) => event.stopPropagation()}
+        className="v2-gallery-edit-modal__content"
       >
         <div className="v2-gallery-edit-modal__head">
           {item.url ? (
@@ -337,6 +335,6 @@ function GalleryItemEditModal({ item, onChange, onClose }) {
           </label>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

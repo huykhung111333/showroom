@@ -2,21 +2,34 @@ import prisma from "./prisma.js";
 import { isPublicVerificationFresh, verifyPublicAsset } from "./assetPublicVerifier.js";
 import { storageProvider } from "./storageProvider.js";
 import { storageConfig } from "./storageProvider.js";
-import { previewJobInclude, sanitizePreviewError } from "./assetPreviewService.js";
+import {
+  enqueueAutomaticPreviewJob,
+  isPreviewV2Enabled,
+  previewJobInclude,
+  sanitizePreviewError,
+} from "./assetPreviewService.js";
 import {
   InvalidStorageKeyError,
   MissingStorageObjectError,
 } from "./storageErrors.js";
 import { ApiError } from "../middleware/errors.js";
-import { ASSET_RULES, expectedContentTypes, isAssetStorageKeyAllowed } from "./assetRules.js";
+import {
+  ASSET_RULES,
+  expectedContentTypes,
+  isAssetStorageKeyAllowed,
+  isSystemPreviewArtifactKey,
+} from "./assetRules.js";
 import { evaluateModelComplexity, inspectModelComplexity } from "./modelComplexity.js";
+import { enqueueAssetDerivativeJobs } from "./assetDerivativeService.js";
+import { logger } from "./logger.js";
+import { collectGltfDependencyKeys } from "./previewWorkspace.js";
 import {
   PRODUCT_CONFIG_SCHEMA_VERSION,
   SHOWROOM_CONFIG_SCHEMA_VERSION,
 } from "./configSnapshotVersioning.js";
 
 const VALIDATE_ALL_LIMIT = 50;
-export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 2;
+export const ASSET_REFERENCE_SHAPE_MATRIX_VERSION = 4;
 export const ASSET_REFERENCE_SHAPES = Object.freeze([
   "relational-asset-ids",
   "showroom-snapshot-placements",
@@ -26,6 +39,8 @@ export const ASSET_REFERENCE_SHAPES = Object.freeze([
   "product-preset-thumbnail",
   "product-hotspot-media-key",
   "preview-source-output-jobs",
+  "showroom-preview-output-jobs",
+  "derivative-source-selected-artifact-jobs",
   "legacy-product-modelUrl",
   "legacy-environment-hdrUrl",
   "showroom-environment-hdr-key-url",
@@ -40,6 +55,10 @@ export const assetReferenceInclude = {
   showroomTemplateThumbnails: { select: { id: true, name: true } },
   releaseNoteImages: { select: { id: true, releaseNote: { select: { title: true } } } },
   previewOutputJobs: { select: { id: true } },
+  showroomPreviewOutputJobs: { select: { id: true, showroomId: true, status: true } },
+  derivativeSourceJobs: { select: { id: true, tier: true, status: true } },
+  selectedDerivativeJobs: { select: { id: true, tier: true, status: true } },
+  derivativeJob: { select: { id: true, tier: true, status: true } },
   tags: { select: { tag: true } },
   ...previewJobInclude,
 };
@@ -64,16 +83,27 @@ export function serializeAsset(req, asset, extraReferences) {
           id: previewJob.id,
           purpose: previewJob.purpose,
           status: previewJob.status,
+          mode: previewJob.mode ?? "AUTO",
+          generation: previewJob.generation ?? 0,
+          rendererVersion: previewJob.rendererVersion ?? "preview-v1",
+          renderProfile: previewJob.renderProfile ?? null,
           attemptCount: previewJob.attemptCount,
           requestedBy: previewJob.requestedBy,
           requestedAt: previewJob.requestedAt,
           startedAt: previewJob.startedAt,
           completedAt: previewJob.completedAt,
+          nextRetryAt: previewJob.nextRetryAt ?? null,
           outputImageAssetId: previewJob.outputImageAssetId,
           lastError: previewJob.lastError ? sanitizePreviewError(previewJob.lastError) : null,
         }
       : null,
     previewStatus: previewJob?.status ?? null,
+    previewMode: previewJob?.mode ?? null,
+    previewRefreshing: Boolean(
+      previewJob?.outputImageAssetId && ["PENDING", "PROCESSING"].includes(previewJob?.status),
+    ),
+    previewNextRetryAt: previewJob?.nextRetryAt ?? null,
+    previewGeneration: previewJob?.generation ?? null,
     previewJobId: previewJob?.id ?? null,
     previewRequestedAt: previewJob?.requestedAt ?? null,
     previewCompletedAt: previewJob?.completedAt ?? null,
@@ -92,6 +122,10 @@ export function serializeAsset(req, asset, extraReferences) {
     releaseNoteImages: undefined,
     previewSourceJobs: undefined,
     previewOutputJobs: undefined,
+    showroomPreviewOutputJobs: undefined,
+    derivativeSourceJobs: undefined,
+    selectedDerivativeJobs: undefined,
+    derivativeJob: undefined,
   };
 }
 
@@ -142,15 +176,36 @@ export function collectAssetReferenceEntries(asset, extraReferences) {
         id: item.id,
         name: item.purpose,
       })),
+      ...(asset.showroomPreviewOutputJobs ?? []).map((item) => ({
+        type: "SHOWROOM_PREVIEW_OUTPUT",
+        id: item.id,
+        name: item.showroomId,
+      })),
+      ...(asset.derivativeSourceJobs ?? []).map((item) => ({
+        type: "DERIVATIVE_SOURCE",
+        id: item.id,
+        name: item.tier,
+      })),
+      ...(asset.selectedDerivativeJobs ?? []).map((item) => ({
+        type: "DERIVATIVE_SELECTED_OUTPUT",
+        id: item.id,
+        name: item.tier,
+      })),
+      ...(asset.derivativeJob ? [{
+        type: "DERIVATIVE_ARTIFACT",
+        id: asset.derivativeJob.id,
+        name: asset.derivativeJob.tier,
+      }] : []),
       ...(extraReferences?.get(asset.id) ?? []),
     ]
       .filter((reference) => reference?.type && reference?.id)
       .sort((left, right) => left.type.localeCompare(right.type) || left.id.localeCompare(right.id));
 }
 
-export async function resolveAssetForKey(key, kind, client = prisma) {
+export async function resolveAssetForKey(key, kind, client = prisma, { allowSystemPreviewArtifact = false } = {}) {
   const normalizedKey = storageProvider.validateKey(key);
-  if (!isAssetStorageKeyAllowed(normalizedKey)) {
+  if (!isAssetStorageKeyAllowed(normalizedKey)
+    && !(allowSystemPreviewArtifact && isSystemPreviewArtifactKey(normalizedKey))) {
     throw new ApiError(400, "Asset key uses a reserved non-Asset namespace");
   }
   const existing = await client.asset.findUnique({ where: { key: normalizedKey } });
@@ -187,6 +242,7 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
       mimeType: inspection.mimeType,
       sizeBytes: BigInt(inspection.sizeBytes),
       checksum: inspection.checksum,
+      contentSha256: inspection.errors.length === 0 ? inspection.contentSha256 ?? null : null,
       metadata: inspection.metadata,
       validationErrors: inspection.errors.length > 0 ? inspection.errors : null,
       lastValidatedAt: inspectedAt,
@@ -197,6 +253,7 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
         status: "MISSING",
         mimeType: null,
         sizeBytes: null,
+        contentSha256: null,
         metadata: null,
         validationErrors: [validationError("FILE_MISSING", error.message)],
         lastValidatedAt: inspectedAt,
@@ -206,6 +263,7 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
         status: "INVALID",
         mimeType: null,
         sizeBytes: null,
+        contentSha256: null,
         metadata: null,
         validationErrors: [validationError("INVALID_KEY", error.message)],
         lastValidatedAt: inspectedAt,
@@ -225,6 +283,30 @@ export async function validateAsset(assetId, client = prisma, storageKey = null)
     where: { id: asset.id },
     include: assetReferenceInclude,
   });
+  if (
+    process.env.ASSET_DERIVATIVE_ENQUEUE_ENABLED === "true" &&
+    validated.kind === "MODEL" &&
+    validated.status === "READY" &&
+    validated.contentSha256 &&
+    !validated.derivativeJobId
+  ) {
+    try {
+      await enqueueAssetDerivativeJobs({
+        sourceAsset: validated,
+        requestedBy: validated.createdByUserId ?? "asset-validation",
+        client,
+      });
+    } catch (error) {
+      logger.warn({
+        event: "asset_derivative_enqueue_failed",
+        assetId: validated.id,
+        errorCode: error?.details?.code ?? error?.code ?? "DERIVATIVE_ENQUEUE_FAILED",
+      }, "asset derivative enqueue failed after validation");
+    }
+  }
+  if (isPreviewV2Enabled() && ["MODEL", "HDR"].includes(validated.kind) && validated.status === "READY") {
+    await enqueueAutomaticPreviewJob(validated, "asset-validation", client);
+  }
   // Local/test validation must remain offline. Production/staging validates the
   // visitor-facing Worker URL separately from the storage-provider inspection.
   if (!storageConfig.publicVerification.verifyOnValidate) return validated;
@@ -274,7 +356,11 @@ export function isAssetReferenced(asset) {
     (asset.showroomTemplateThumbnails?.length ?? 0) > 0 ||
     (asset.releaseNoteImages?.length ?? 0) > 0 ||
     (asset.previewSourceJobs?.length ?? 0) > 0 ||
-    (asset.previewOutputJobs?.length ?? 0) > 0
+    (asset.previewOutputJobs?.length ?? 0) > 0 ||
+    (asset.showroomPreviewOutputJobs?.length ?? 0) > 0 ||
+    (asset.derivativeSourceJobs?.length ?? 0) > 0 ||
+    (asset.selectedDerivativeJobs?.length ?? 0) > 0 ||
+    Boolean(asset.derivativeJob)
   );
 }
 
@@ -518,33 +604,39 @@ function assertSnapshotRowsSupported(rows, kind) {
       "url",
       "publicUrl",
       "thumbnailUrl",
-    ]);
+    ], { allowBlankStrings: true });
     if (kind === "showroom") {
       assertOptionalObjectArray(snapshot.placements, ["assetId"]);
-      assertOptionalObject(snapshot.environmentConfig, ["hdrUrl", "hdrPublicUrl"]);
+      assertOptionalObject(snapshot.environmentConfig, ["hdrUrl", "hdrPublicUrl"], { allowBlankStrings: true });
     } else {
       assertOptionalString(snapshot.modelAssetId);
       assertOptionalObjectArray(snapshot.hotspots, []);
       for (const hotspot of snapshot.hotspots ?? []) {
-        assertOptionalString(hotspot?.action?.media?.assetKey);
+        assertOptionalLocatorString(hotspot?.action?.media?.assetKey);
       }
     }
   }
 }
 
-function assertOptionalObjectArray(value, stringFields) {
+function assertOptionalObjectArray(value, stringFields, { allowBlankStrings = false } = {}) {
   if (value === undefined || value === null) return;
   if (!Array.isArray(value)) failReferenceScan();
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item)) failReferenceScan();
-    for (const field of stringFields) assertOptionalString(item[field]);
+    for (const field of stringFields) {
+      if (allowBlankStrings) assertOptionalLocatorString(item[field]);
+      else assertOptionalString(item[field]);
+    }
   }
 }
 
-function assertOptionalObject(value, stringFields) {
+function assertOptionalObject(value, stringFields, { allowBlankStrings = false } = {}) {
   if (value === undefined || value === null) return;
   if (typeof value !== "object" || Array.isArray(value)) failReferenceScan();
-  for (const field of stringFields) assertOptionalString(value[field]);
+  for (const field of stringFields) {
+    if (allowBlankStrings) assertOptionalLocatorString(value[field]);
+    else assertOptionalString(value[field]);
+  }
 }
 
 function assertOptionalString(value) {
@@ -748,8 +840,24 @@ export async function inspectAssetCandidate(asset, storageKey, provider = storag
       modelComplexityBudget = { level: "unknown", violations: [] };
     }
   }
+  if (asset.kind === "MODEL" && details.extension === ".gltf" && errors.length === 0) {
+    try {
+      await inspectGltfDependencyPolicy(provider, storageKey);
+    } catch {
+      errors.push(validationError("GLTF_DEPENDENCY_INVALID", "glTF dependencies must be local, safe and available"));
+    }
+  }
+  let contentSha256 = null;
+  if (["MODEL", "HDR"].includes(asset.kind) && errors.length === 0 && typeof provider.hashObject === "function") {
+    const hashed = await provider.hashObject(storageKey, {
+      maxBytes: storageConfig.maxBytesByKind[asset.kind],
+      expectedSizeBytes: details.sizeBytes,
+    });
+    contentSha256 = hashed.sha256;
+  }
   return {
     ...details,
+    contentSha256,
     metadata: {
       ...(asset.metadata && typeof asset.metadata === "object" ? asset.metadata : {}),
       extension: details.extension,
@@ -758,6 +866,20 @@ export async function inspectAssetCandidate(asset, storageKey, provider = storag
     },
     errors,
   };
+}
+
+// Legacy snapshots serialized absent URL/key locators as an empty string. They
+// cannot resolve to an Asset and are therefore equivalent to an omitted locator
+// for reference safety; IDs and structural fields stay strict.
+function assertOptionalLocatorString(value) {
+  if (value !== undefined && value !== null && typeof value !== "string") failReferenceScan();
+}
+
+async function inspectGltfDependencyPolicy(provider, storageKey) {
+  if (typeof provider.readObject !== "function" || typeof provider.inspect !== "function") throw new Error("unsupported");
+  const source = await provider.readObject(storageKey, { maxBytes: 5 * 1024 * 1024 });
+  const dependencies = collectGltfDependencyKeys(storageKey, JSON.parse(source.body.toString("utf8")));
+  for (const key of dependencies.values()) await provider.inspect(key);
 }
 
 function validateModelHeader(header, extension, sizeBytes) {

@@ -31,14 +31,18 @@ export const ASSET_RULES = {
 };
 
 const RESERVED_NON_ASSET_PREFIXES = [
-  "cleanup-quarantine/",
+  "public/previews/",
   "user-content/avatar-uploads/",
   "user-content/avatars/",
 ];
 
+export function isSystemPreviewArtifactKey(key) {
+  return typeof key === "string" && key.startsWith("public/previews/");
+}
+
 export function isAssetStorageKeyAllowed(key) {
   return typeof key === "string"
-    && !RESERVED_NON_ASSET_PREFIXES.some((prefix) => key.toLowerCase().startsWith(prefix));
+    && !RESERVED_NON_ASSET_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 export function validateUploadDeclaration({

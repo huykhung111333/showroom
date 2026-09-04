@@ -8,15 +8,9 @@ const manifest = [
 ];
 
 test("a repeat identical resource-ready event notifies subscribers exactly once, not forever", () => {
-  // Regression: a non-memoized onModelReady/onEnvironmentReady callback
-  // re-fires on every parent render because its identity changes each time
-  // (useProductSceneLifecycle returns a fresh object every call). Each
-  // refire redispatches the same RESOURCE_READY event. If the controller
-  // renotified on every one of those repeats, React would re-render ->
-  // refire the effect -> dispatch again, forever. Caught by a live
-  // showroom.smoke.spec.js run (a "Showcase" button Playwright could never
-  // click because the page never stopped re-rendering), not by any test
-  // above this one — none of them dispatch the same event twice.
+  // Resource loaders can safely repeat their ready signal. The controller must
+  // not notify subscribers again, even if an integrating component mistakenly
+  // reports the same terminal resource state more than once.
   const controller = createSceneLifecycleController({ generation: "g1", manifest });
   let notifications = 0;
   controller.subscribe(() => { notifications += 1; });
@@ -214,5 +208,24 @@ test("getState returns an immutable snapshot for the currently active generation
   const after = controller.getState();
   assert.notEqual(before, after, "each transition produces a new snapshot object");
   assert.equal(before.status, "loading", "the earlier snapshot reference is never mutated in place");
+  controller.dispose();
+});
+
+test("a never-settling renderer preparation becomes a recoverable failure", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = createSceneLifecycleController({
+    generation: "g1",
+    manifest: [{ id: "model", required: true, canDegrade: false }],
+    timeouts: { model: 8_000, renderer: 5_000 },
+  });
+  controller.start();
+  controller.reportResourceReady("model");
+  assert.equal(controller.getState().status, "preparing");
+
+  t.mock.timers.tick(4_999);
+  assert.equal(controller.getState().status, "preparing");
+  t.mock.timers.tick(1);
+  assert.equal(controller.getState().status, "failed");
+  assert.equal(controller.getState().result, "renderer_preparation_timeout");
   controller.dispose();
 });

@@ -366,7 +366,7 @@ async function verifyCurrentSchema(databaseName) {
 
 async function verifyBackendHealth(databaseName) {
   const port = await freePort();
-  const output = [];
+  let output = "";
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: backendDir,
     env: {
@@ -378,27 +378,19 @@ async function verifyBackendHealth(databaseName) {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const captureOutput = (chunk) => {
-    output.push(String(chunk).slice(-4_000));
-    if (output.length > 20) output.shift();
-  };
-  child.stdout?.on("data", captureOutput);
-  child.stderr?.on("data", captureOutput);
-  let lastHealth = null;
+  child.stdout.on("data", (chunk) => { output += chunk; });
+  child.stderr.on("data", (chunk) => { output += chunk; });
   try {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const response = await fetch(`http://localhost:${port}/api/health`).catch(() => null);
       if (response?.status === 200) return;
-      if (response) {
-        lastHealth = `${response.status} ${await response.text().catch(() => "<unreadable>")}`;
-      }
+      if (child.exitCode !== null) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    const diagnostics = [
-      lastHealth ? `last health response: ${lastHealth}` : "no health response received",
-      output.length ? `server output:\n${output.join("")}` : "server produced no output",
-    ].join("\n");
-    throw new Error(`Backend did not become healthy after clean migration\n${diagnostics}`);
+    const diagnostic = output.trim().slice(-4000);
+    throw new Error(
+      `Backend did not become healthy after clean migration${diagnostic ? `:\n${diagnostic}` : ""}`,
+    );
   } finally {
     if (child.exitCode === null) {
       child.kill();

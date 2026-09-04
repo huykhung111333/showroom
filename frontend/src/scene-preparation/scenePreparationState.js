@@ -90,6 +90,19 @@ export function reduceScenePreparation(state, event) {
     return { ...state, status: degraded ? "degraded" : "ready", result: event.result };
   }
 
+  if (event.type === "PREPARATION_TIMEOUT") {
+    if (state.status !== "preparing") return state;
+    return {
+      ...state,
+      status: "failed",
+      result: event.reason ?? "renderer_preparation_timeout",
+      degradedReasons: {
+        ...state.degradedReasons,
+        renderer: event.reason ?? "renderer_preparation_timeout",
+      },
+    };
+  }
+
   if (event.type === "RETRY") {
     const entry = state.manifest.find((item) => item.id === event.id);
     if (!entry) return state;

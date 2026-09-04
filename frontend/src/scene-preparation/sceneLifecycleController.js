@@ -1,6 +1,7 @@
 import { createScenePreparationState, reduceScenePreparation } from "./scenePreparationState.js";
 
 const DEFAULT_RESOURCE_TIMEOUT_MS = 8_000;
+const DEFAULT_RENDERER_TIMEOUT_MS = 12_000;
 
 function performanceNow() {
   return globalThis.performance?.now?.() ?? Date.now();
@@ -51,6 +52,13 @@ export function createSceneLifecycleController({ generation, manifest, timeouts 
       }, budgetMs);
       timers.set(key, timer);
     }
+    if (state.status === "preparing" && !timers.has("renderer")) {
+      const timer = setTimeout(() => {
+        timers.delete("renderer");
+        dispatch({ type: "PREPARATION_TIMEOUT", generation, reason: "renderer_preparation_timeout" });
+      }, timeouts.renderer ?? DEFAULT_RENDERER_TIMEOUT_MS);
+      timers.set("renderer", timer);
+    }
   }
 
   function reportIfTerminal() {
@@ -77,6 +85,11 @@ export function createSceneLifecycleController({ generation, manifest, timeouts 
     const next = reduceScenePreparation(state, event);
     if (next === state) return;
     state = next;
+    if (["ready", "degraded", "failed"].includes(state.status)) {
+      const rendererTimer = timers.get("renderer");
+      if (rendererTimer) clearTimeout(rendererTimer);
+      timers.delete("renderer");
+    }
     // A retry can reopen an already-reported generation (e.g. failed -> loading
     // -> ready again); its own eventual outcome deserves its own report rather
     // than being silently swallowed by the one-shot `reported` latch.

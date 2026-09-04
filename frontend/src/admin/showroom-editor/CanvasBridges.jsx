@@ -251,7 +251,9 @@ export function EditorWaypointMarker({ active, highlighted, navigation, onSelect
   // resting color reflects navigation.markerColor.
   const color = warning ? "#f59e0b" : selected || highlighted ? "#93c5fd" : navigation?.markerColor || "#facc15";
   const shape = navigation?.markerShape || WAYPOINT_MARKER_SHAPES.ORB;
-  const opacity = selected || highlighted ? 1 : active ? 0.75 : 0.4;
+  const scale = Math.min(2, Math.max(0.5, Number(navigation?.markerScale ?? 1)));
+  const displayOpacity = Math.min(1, Math.max(0.1, Number(navigation?.markerOpacity ?? 0.9)));
+  const opacity = (selected || highlighted ? 1 : active ? 0.75 : 0.4) * displayOpacity;
   return (
     <group
       name={`showroom-waypoint-${waypoint.id}`}
@@ -289,24 +291,24 @@ export function EditorWaypointMarker({ active, highlighted, navigation, onSelect
           Preview, unlike the spawn point which has an always-visible arrow. This
           is a functional readout, not the customizable "shape", so it always
           renders as a cone regardless of navigation.markerShape. */}
-      <group rotation={[0, ((waypoint.facingYaw ?? 0) * Math.PI) / 180, 0]}>
+      <group scale={scale} rotation={[0, ((waypoint.facingYaw ?? 0) * Math.PI) / 180, 0]}>
         <mesh position={[0, 0.03, -0.45]} rotation={[Math.PI / 2, 0, 0]}>
           <coneGeometry args={[0.09, 0.22, 20]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
         </mesh>
       </group>
       {shape === WAYPOINT_MARKER_SHAPES.RING ? (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+        <mesh scale={scale} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
           <ringGeometry args={[0.16, 0.22, 32]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
         </mesh>
       ) : shape === WAYPOINT_MARKER_SHAPES.DIAMOND ? (
-        <mesh position={[0, 0.3, 0]}>
+        <mesh scale={scale} position={[0, 0.3, 0]}>
           <octahedronGeometry args={[0.13, 0]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} />
         </mesh>
       ) : (
-        <mesh position={[0, 0.3, 0]}>
+        <mesh scale={scale} position={[0, 0.3, 0]}>
           <sphereGeometry args={[0.09, 18, 12]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} />
         </mesh>

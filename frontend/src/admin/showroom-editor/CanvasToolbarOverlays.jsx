@@ -1,7 +1,8 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Camera, ChevronDown, Eye, Grid3X3, HelpCircle, Maximize2, Minimize2, MousePointer2, Move, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Scale, Undo2 } from "lucide-react";
+import { AlertTriangle, Box, Camera, ChevronDown, Eye, Grid3X3, HelpCircle, Magnet, Maximize2, Minimize2, MousePointer2, Move, Plus, Redo2, RefreshCw, RotateCcw, Ruler, Scale, SlidersHorizontal, Undo2 } from "lucide-react";
 import { CANVAS_TOOLS, TRANSFORM_TOOL_MODES } from "../../showroom-v2/editorInteraction";
+import { EDITOR_COMMANDS } from "./editorCommands";
 
 /**
  * X3 (MAINT-001): the editor canvas's floating DOM-overlay toolbar and
@@ -40,9 +41,12 @@ export const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
   onToggleBounds,
   onToggleGrid,
   onToggleHelpers,
+  onToggleSnap,
   onUndo,
+  transformSnap,
 }) {
   const { t } = useTranslation("showroomEditor");
+  const [optionsOpen, setOptionsOpen] = useState(false);
   return (
     <div className="v2-floating-toolbar" role="toolbar" aria-label={t("canvasToolbar.canvasTools")}>
       <button type="button" className="v2-floating-tool v2-floating-tool--command" disabled={!canUndo} onClick={onUndo} title={t("canvasToolbar.undo")} aria-label={t("canvasToolbar.undo")}>
@@ -82,81 +86,43 @@ export const FloatingCanvasToolbar = memo(function FloatingCanvasToolbar({
       </button>
       <button
         type="button"
-        className={`v2-floating-tool v2-floating-tool--toggle${display.grid ? " is-active" : ""}`}
-        onClick={onToggleGrid}
-        title={t("canvasToolbar.toggleGridTitle")}
-        aria-label={t("canvasToolbar.toggleGrid")}
+        className={`v2-floating-tool v2-floating-tool--toggle${transformSnap?.enabled ? " is-active" : ""}`}
+        onClick={onToggleSnap}
+        title={t("canvasToolbar.toggleSnapTitle", { step: transformSnap?.translate ?? 0.25 })}
+        aria-label={t("canvasToolbar.toggleSnap")}
+        aria-pressed={Boolean(transformSnap?.enabled)}
       >
-        <Grid3X3 size={15} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={`v2-floating-tool v2-floating-tool--toggle${display.bounds ? " is-active" : ""}`}
-        onClick={onToggleBounds}
-        title={t("canvasToolbar.toggleBoundsTitle")}
-        aria-label={t("canvasToolbar.toggleBounds")}
-      >
-        <Ruler size={15} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={`v2-floating-tool v2-floating-tool--toggle${display.helpers ? " is-active" : ""}`}
-        onClick={onToggleHelpers}
-        title={t("canvasToolbar.toggleHelpersTitle")}
-        aria-label={t("canvasToolbar.toggleHelpers")}
-      >
-        <MousePointer2 size={15} aria-hidden="true" />
+        <Magnet size={15} aria-hidden="true" />
       </button>
       <span className="v2-floating-toolbar-sep" aria-hidden="true" />
       <button
         type="button"
-        className="v2-floating-tool v2-floating-tool--command"
-        onClick={onResetView}
-        title={t("canvasToolbar.resetView")}
-        aria-label={t("canvasToolbar.resetView")}
+        className={`v2-floating-tool v2-floating-tool--command${optionsOpen ? " is-active" : ""}`}
+        onClick={() => setOptionsOpen((open) => !open)}
+        title={t("canvasToolbar.canvasOptions")}
+        aria-label={t("canvasToolbar.canvasOptions")}
+        aria-expanded={optionsOpen}
       >
-        <RefreshCw size={15} aria-hidden="true" />
+        <SlidersHorizontal size={15} aria-hidden="true" />
       </button>
-      <button
-        type="button"
-        className="v2-floating-tool v2-floating-tool--command"
-        disabled={!canFocusSelected}
-        onClick={onFocusSelected}
-        title={t("canvasToolbar.focusSelected")}
-        aria-label={t("canvasToolbar.focusSelected")}
-      >
-        <Box size={15} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={`v2-floating-tool v2-floating-tool--toggle${isolateSelected ? " is-active" : ""}`}
-        disabled={!canUseSelectionTools}
-        onClick={onIsolateSelected}
-        title={t("canvasToolbar.isolateSelectedTitle")}
-        aria-label={t("canvasToolbar.isolateSelected")}
-      >
-        <Eye size={15} aria-hidden="true" />
-      </button>
-      <span className="v2-floating-toolbar-sep" aria-hidden="true" />
-      <button
-        type="button"
-        className="v2-floating-tool v2-floating-tool--command"
-        onClick={onFullscreen}
-        title={isFullscreen ? t("canvasToolbar.exitFullscreen") : t("canvasToolbar.fullscreen")}
-        aria-label={isFullscreen ? t("canvasToolbar.exitFullscreen") : t("canvasToolbar.fullscreen")}
-      >
-        {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-      </button>
-      <button
-        type="button"
-        className={`v2-floating-tool v2-floating-tool--command${shortcutsOpen ? " is-active" : ""}`}
-        onClick={onToggleShortcuts}
-        title={t("canvasToolbar.keyboardShortcuts")}
-        aria-label={t("canvasToolbar.keyboardShortcuts")}
-        aria-expanded={shortcutsOpen}
-      >
-        <HelpCircle size={15} aria-hidden="true" />
-      </button>
+      {optionsOpen && (
+        <CanvasOptionsPopover
+          canFocusSelected={canFocusSelected}
+          canUseSelectionTools={canUseSelectionTools}
+          display={display}
+          isFullscreen={isFullscreen}
+          isolateSelected={isolateSelected}
+          onFocusSelected={onFocusSelected}
+          onFullscreen={onFullscreen}
+          onIsolateSelected={onIsolateSelected}
+          onResetView={onResetView}
+          onToggleBounds={onToggleBounds}
+          onToggleGrid={onToggleGrid}
+          onToggleHelpers={onToggleHelpers}
+          onToggleShortcuts={onToggleShortcuts}
+          shortcutsOpen={shortcutsOpen}
+        />
+      )}
       {shortcutsOpen && <CanvasShortcutsPopover />}
     </div>
   );
@@ -173,9 +139,9 @@ function CanvasShortcutsPopover() {
         <div><dt>{t("canvasToolbar.shortcutAltDrag")}</dt><dd>{t("canvasToolbar.shortcutOrbitCamera")}</dd></div>
         <div><dt>{t("canvasToolbar.shortcutMiddleDrag")}</dt><dd>{t("canvasToolbar.shortcutPanCamera")}</dd></div>
         <div><dt>{t("canvasToolbar.shortcutScroll")}</dt><dd>{t("canvasToolbar.shortcutZoom")}</dd></div>
-        <div><dt>{t("canvasToolbar.shortcutF")}</dt><dd>{t("canvasToolbar.focusSelected")}</dd></div>
-        <div><dt>{t("canvasToolbar.shortcutVWER")}</dt><dd>{t("canvasToolbar.shortcutVWERAction")}</dd></div>
-        <div><dt>{t("canvasToolbar.shortcutCEsc")}</dt><dd>{t("canvasToolbar.shortcutCEscAction")}</dd></div>
+        {EDITOR_COMMANDS.map((command) => (
+          <div key={command.id}><dt>{command.shortcut}</dt><dd>{t(command.labelKey)}</dd></div>
+        ))}
       </dl>
     </div>
   );
@@ -215,6 +181,22 @@ export function CanvasAssetLoadingOverlay({ errors, loaded, percent, total }) {
   );
 }
 
+export function CanvasSceneRecoveryNotice({ failedCount = 0, onRetry }) {
+  const { t } = useTranslation("showroomEditor");
+  return (
+    <div className="v2-canvas-scene-recovery" role="alert">
+      <AlertTriangle size={17} aria-hidden="true" />
+      <div>
+        <strong>{t("canvasToolbar.sceneAssetFailureTitle")}</strong>
+        <span>{t("canvasToolbar.sceneAssetFailureDescription", { count: failedCount })}</span>
+      </div>
+      <button type="button" className="v2-toolbar-btn" onClick={onRetry}>
+        <RefreshCw size={14} aria-hidden="true" /> {t("canvasToolbar.retryFailedAssets")}
+      </button>
+    </div>
+  );
+}
+
 export const ViewGizmo = memo(function ViewGizmo({ onReset, onView }) {
   const { t } = useTranslation("showroomEditor");
   return (
@@ -243,9 +225,41 @@ export const CanvasGuidance = memo(function CanvasGuidance({ empty, onBrowseAsse
       </div>
     );
   }
+  return null;
+});
+
+function CanvasOptionsPopover({
+  canFocusSelected,
+  canUseSelectionTools,
+  display,
+  isFullscreen,
+  isolateSelected,
+  onFocusSelected,
+  onFullscreen,
+  onIsolateSelected,
+  onResetView,
+  onToggleBounds,
+  onToggleGrid,
+  onToggleHelpers,
+  onToggleShortcuts,
+  shortcutsOpen,
+}) {
+  const { t } = useTranslation("showroomEditor");
   return (
-    <div className="v2-canvas-hint" aria-hidden="true">
-      {t("canvasToolbar.dragToOrbit")} <span /> {t("canvasToolbar.scrollToZoom")} <span /> {t("canvasToolbar.clickObjectToSelect")}
+    <div className="v2-canvas-options" role="dialog" aria-label={t("canvasToolbar.canvasOptions")}>
+      <strong>{t("canvasToolbar.canvasOptions")}</strong>
+      <div className="v2-canvas-options__group" role="group" aria-label={t("canvasToolbar.displayHelpers")}>
+        <button type="button" className={display.grid ? "is-active" : ""} onClick={onToggleGrid} title={t("canvasToolbar.toggleGridTitle")} aria-label={t("canvasToolbar.toggleGrid")} aria-pressed={display.grid}><Grid3X3 size={14} aria-hidden="true" />{t("canvasToolbar.grid")}</button>
+        <button type="button" className={display.bounds ? "is-active" : ""} onClick={onToggleBounds} title={t("canvasToolbar.toggleBoundsTitle")} aria-label={t("canvasToolbar.toggleBounds")} aria-pressed={display.bounds}><Ruler size={14} aria-hidden="true" />{t("canvasToolbar.bounds")}</button>
+        <button type="button" className={display.helpers ? "is-active" : ""} onClick={onToggleHelpers} title={t("canvasToolbar.toggleHelpersTitle")} aria-label={t("canvasToolbar.toggleHelpers")} aria-pressed={display.helpers}><MousePointer2 size={14} aria-hidden="true" />{t("canvasToolbar.helpers")}</button>
+      </div>
+      <div className="v2-canvas-options__group" role="group" aria-label={t("canvasToolbar.canvasActions")}>
+        <button type="button" onClick={onResetView} aria-label={t("canvasToolbar.resetView")}><RefreshCw size={14} aria-hidden="true" />{t("canvasToolbar.resetView")}</button>
+        <button type="button" disabled={!canFocusSelected} onClick={onFocusSelected} aria-label={t("canvasToolbar.focusSelected")}><Box size={14} aria-hidden="true" />{t("canvasToolbar.focusSelected")}</button>
+        <button type="button" className={isolateSelected ? "is-active" : ""} disabled={!canUseSelectionTools} onClick={onIsolateSelected} title={t("canvasToolbar.isolateSelectedTitle")} aria-label={t("canvasToolbar.isolateSelected")} aria-pressed={isolateSelected}><Eye size={14} aria-hidden="true" />{t("canvasToolbar.isolateSelected")}</button>
+        <button type="button" onClick={onFullscreen} aria-label={isFullscreen ? t("canvasToolbar.exitFullscreen") : t("canvasToolbar.fullscreen")}><>{isFullscreen ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}</>{isFullscreen ? t("canvasToolbar.exitFullscreen") : t("canvasToolbar.fullscreen")}</button>
+        <button type="button" className={shortcutsOpen ? "is-active" : ""} onClick={onToggleShortcuts} aria-label={t("canvasToolbar.keyboardShortcuts")} aria-expanded={shortcutsOpen}><HelpCircle size={14} aria-hidden="true" />{t("canvasToolbar.keyboardShortcuts")}</button>
+      </div>
     </div>
   );
-});
+}

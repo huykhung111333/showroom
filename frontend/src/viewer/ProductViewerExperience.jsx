@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RENDERER_EXPOSURE, SHADOW_MAP_TYPE } from "../canvas/sceneRenderDefaults";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
+import { ExperienceCameraGuard } from "../canvas/ExperienceCameraGuard";
 import { useTranslation } from "react-i18next";
 import {
   Copy,
+  Box,
   Eye,
   EyeOff,
   ImageDown,
@@ -14,7 +16,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightOpen,
+  SlidersHorizontal,
 } from "lucide-react";
+import "./productQuickView.css";
 import { Badge } from "../components/ui/Badge";
 import { accountLibraryApi } from "../account/accountLibraryApi.js";
 import { CameraMotionController } from "../camera-motion/CameraMotionController";
@@ -26,8 +30,12 @@ import { useProductQuality } from "../quality/useProductQuality";
 import { listHotspotLayers } from "../canvas/hotspotLayers";
 import { RichBodyText } from "../canvas/RichBodyText";
 import { resolveActiveVariant } from "../canvas/variantMaterials";
+import { createProductLightingPreset, normalizeProductLightingConfig } from "../canvas/productLighting";
 import { ProductGalleryCarousel } from "../public/components/ProductGalleryCarousel";
-import { recordHotspotClick, recordTourRuntimeMode } from "../public/publicApi";
+import {
+  recordHotspotClick,
+  recordTourRuntimeMode,
+} from "../public/publicApi";
 import { ProductViewerScene } from "./ProductViewerScene";
 import {
   CameraFovController,
@@ -55,9 +63,10 @@ const ORBIT_MAX_POLAR_ANGLE = Math.PI / 2 - 0.02;
 export function ProductViewerExperience({
   modelUrl,
   mode = "public",
-  modelErrorActionLabel,
-  onModelErrorAction,
+  onOpenRecommendation,
   productMeta,
+  recommendations,
+  showRecommendations = true,
   sourceConfig,
 }) {
   const product = useMemo(
@@ -70,42 +79,51 @@ export function ProductViewerExperience({
     <ProductViewerSession
       key={viewerKey}
       mode={mode}
-      modelErrorActionLabel={modelErrorActionLabel}
-      onModelErrorAction={onModelErrorAction}
+      onOpenRecommendation={onOpenRecommendation}
       product={product}
+      recommendations={recommendations}
+      showRecommendations={showRecommendations}
     />
   );
 }
 
-function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction, product }) {
+function ProductViewerSession({ mode, onOpenRecommendation, product, recommendations = [], showRecommendations }) {
   const { t } = useTranslation("viewer");
+  const quickViewFull = mode === "quick-view-full";
   const [viewerState, setViewerState] = useState(() => createViewerInitialState(product));
   const [activeHotspotId, setActiveHotspotId] = useState(null);
   const [revealedHotspotId, setRevealedHotspotId] = useState(null);
+  const [hotspotReadyProductId, setHotspotReadyProductId] = useState(null);
+  const [hotspotInteractionProductId, setHotspotInteractionProductId] = useState(null);
   const [focusRequest, setFocusRequest] = useState(null);
   const [tourState, setTourState] = useState({ active: false, index: 0 });
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [uiHidden, setUiHidden] = useState(false);
-  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(() => mode === "quick-view-full");
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
-  const [introReplayCounter, setIntroReplayCounter] = useState(0);
+  const [modelFrame, setModelFrame] = useState(null);
+  const [roomCollisionRoot, setRoomCollisionRoot] = useState(null);
   const quality = useProductQuality(product.modelAsset?.metadata?.modelComplexity);
 
   const environmentUrl = viewerState.environmentConfig?.hdrPublicUrl ?? null;
+  const configuredRoomUrl = viewerState.experienceConfig?.roomUrl ?? null;
+  const roomUrl = viewerState.viewMode === "experience" ? configuredRoomUrl : null;
   // Asset identity only (A4): color/material selection reapplies overrides to
   // the clone already in the scene graph and must not spawn a new resource
   // generation or re-run renderer preparation.
-  const sceneGeneration = `${product.modelUrl ?? "none"}:${environmentUrl ?? "studio"}`;
+  const sceneGeneration = `${product.modelUrl ?? "none"}:${environmentUrl ?? "studio"}:${roomUrl ?? "no-room"}`;
   const sceneManifest = useMemo(() => (product.modelUrl ? [
     { id: "model", required: true, canDegrade: false },
     ...(environmentUrl ? [{ id: "environment", required: true, canDegrade: true }] : []),
-  ] : []), [environmentUrl, product.modelUrl]);
+    ...(roomUrl ? [{ id: "room", required: true, canDegrade: false }] : []),
+  ] : []), [environmentUrl, product.modelUrl, roomUrl]);
   // Placeholders pending X4 device benchmarking (see "Open decisions before
   // activation" in tasks/product-scene-lifecycle-architecture-plan.md) —
   // double the existing renderer-preparation budget below.
   const resourceTimeouts = useMemo(() => ({
     model: quality.tier === "constrained" ? 12_000 : 8_000,
     environment: quality.tier === "constrained" ? 12_000 : 8_000,
+    room: quality.tier === "constrained" ? 12_000 : 8_000,
   }), [quality.tier]);
   const rendererTimeoutMs = quality.tier === "constrained" ? 6_000 : 4_000;
 
@@ -115,7 +133,9 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     timeouts: resourceTimeouts,
   });
   const sceneState = lifecycle.state;
-  const modelLoadError = sceneState.status === "failed";
+  const roomUnavailable = ["failed", "timed_out"].includes(sceneState.resources.room);
+  const effectiveViewMode = roomUnavailable ? "orbit" : viewerState.viewMode;
+  const modelLoadError = ["failed", "timed_out"].includes(sceneState.resources.model);
   const modelReady = !product.modelUrl || ["ready", "degraded", "failed"].includes(sceneState.status);
   const modelTimedOut = sceneState.resources.model === "timed_out";
   const environmentTimedOut = sceneState.resources.environment === "timed_out";
@@ -126,6 +146,8 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   // request that never settled (see resourceRetryUrl.js) — so a retry
   // fetches a cache-busted variant of the same asset instead of the bare URL.
   const modelFetchUrl = withRetryCacheBuster(product.modelUrl, modelRetryToken);
+  const roomRetryToken = lifecycle.state.attempts.room ?? 0;
+  const roomFetchUrl = roomUrl ? withRetryCacheBuster(roomUrl, roomRetryToken) : null;
 
   const handleEnvironmentReady = useCallback(() => {
     lifecycle.reportResourceReady("environment");
@@ -133,12 +155,25 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   const handleEnvironmentError = useCallback(() => {
     lifecycle.reportResourceFailed("environment", "HDR_LOAD");
   }, [lifecycle]);
-  const handleModelReady = useCallback(() => {
+  const handleModelReady = useCallback((event) => {
+    if (event?.url && event.url !== modelFetchUrl) return;
+    setModelFrame(event?.frame ?? null);
     lifecycle.reportResourceReady("model");
-  }, [lifecycle]);
+  }, [lifecycle, modelFetchUrl]);
   const handleModelError = useCallback(() => {
     lifecycle.reportResourceFailed("model", "MODEL_LOAD");
   }, [lifecycle]);
+  const handleRoomReady = useCallback((url) => {
+    if (url !== roomFetchUrl) return;
+    lifecycle.reportResourceReady("room");
+  }, [lifecycle, roomFetchUrl]);
+  const handleRoomError = useCallback((error) => {
+    lifecycle.reportResourceFailed("room", error?.message ?? "ROOM_LOAD");
+  }, [lifecycle]);
+  const handleRetryRoom = useCallback(() => {
+    if (configuredRoomUrl) useGLTF.clear?.(configuredRoomUrl);
+    lifecycle.retryResource("room");
+  }, [configuredRoomUrl, lifecycle]);
   const handleRetryModel = useCallback(() => {
     // A resource that timed out (never threw, never resolved) leaves its
     // promise sitting forever in drei's URL-keyed GLTF cache; the error
@@ -149,25 +184,25 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     lifecycle.retryResource("model");
   }, [lifecycle, product.modelUrl]);
 
-  const introAutoPlayedRef = useRef(false);
   const captureFrameRef = useRef(null);
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
   const pendingHotspotActionRef = useRef(null);
+  const hotspotPointerDownRef = useRef(false);
   const recentViewRecordedRef = useRef(false);
-  // "showroom-modal" shares admin-preview's embedded (absolute, not fixed)
-  // positioning so the viewer stays confined to its modal box instead of
-  // escaping to cover the full browser viewport, but — unlike admin-preview —
-  // it must still count real visitors' hotspot clicks, so it's excluded from
-  // the recordHotspotClick skip below.
+  // Visitor modals share the embedded (absolute, not fixed) layout so their
+  // canvas and controls remain inside the native dialog. They otherwise use
+  // the same complete interaction model as the full public viewer.
   const showroomModal = mode === "showroom-modal";
-  const embedded = mode === "admin-preview" || showroomModal;
-  const quickView = mode === "quick-view";
+  const embedded = mode === "admin-preview" || showroomModal || quickViewFull;
+  const visitorExperience = mode === "public" || quickViewFull;
+  const hotspotsReadyForInteraction = !quickViewFull || hotspotReadyProductId === product.id;
+  const hasHotspotInteraction = !quickViewFull || hotspotInteractionProductId === product.id;
   const introConfig = viewerState.introConfig ?? product.introConfig;
 
   useEffect(() => {
     if (
-      mode !== "public" ||
+      !visitorExperience ||
       !product.id ||
       !modelReady ||
       modelLoadError ||
@@ -175,7 +210,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     ) return;
     recentViewRecordedRef.current = true;
     accountLibraryApi.recordRecentView("PRODUCT", product.id).catch(() => {});
-  }, [mode, modelLoadError, modelReady, product.id]);
+  }, [modelLoadError, modelReady, product.id, visitorExperience]);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -185,38 +220,26 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
 
+  // Opening the modal from a catalog card can otherwise deliver that card's
+  // finishing click to a marker rendered under the pointer. Wait one paint
+  // before mounting quick-view markers so detail is always user-initiated.
   useEffect(() => {
-    if (
-      !modelReady ||
-      modelLoadError ||
-      !introConfig?.enabled ||
-      introConfig.autoPlay === false ||
-      introAutoPlayedRef.current
-    ) {
-      return undefined;
-    }
-
-    introAutoPlayedRef.current = true;
-    let firstFrameId = 0;
-    let secondFrameId = 0;
-    firstFrameId = window.requestAnimationFrame(() => {
-      secondFrameId = window.requestAnimationFrame(() => {
-        setIntroReplayCounter((counter) => counter + 1);
-      });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(firstFrameId);
-      window.cancelAnimationFrame(secondFrameId);
-    };
-  }, [introConfig, modelLoadError, modelReady]);
+    if (!quickViewFull || !modelReady) return undefined;
+    const timeoutId = window.setTimeout(() => {
+      // This delayed setup only gates marker mounting. It can run after a
+      // visitor has already used keyboard annotation navigation, so it must
+      // never reset their active interaction state.
+      setHotspotReadyProductId(product.id);
+    }, 150);
+    return () => window.clearTimeout(timeoutId);
+  }, [modelReady, product.id, quickViewFull]);
 
   const activeVariant = resolveActiveVariant(
     product,
     viewerState.activeColorId,
     viewerState.activeMaterialId,
   );
-  const zoomLimits = resolveZoomLimits(viewerState.cameraConfig ?? product.cameraConfig);
+  const zoomLimits = resolveZoomLimits(viewerState.cameraConfig ?? product.cameraConfig, modelFrame);
   const fov = normalizePositiveNumber(viewerState.cameraConfig?.fov ?? product.cameraConfig?.fov, 45);
   const homeTarget = normalizeVector3(
     viewerState.cameraConfig?.target ?? viewerState.cameraConfig?.cameraTarget ?? product.cameraConfig?.target,
@@ -226,8 +249,14 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     viewerState.cameraConfig?.position ?? viewerState.cameraConfig?.cameraPosition ?? product.cameraConfig?.position,
     [0, 1.2, 4],
   );
-  const cameraHomeKey = `${product.modelUrl ?? "none"}:${viewerState.viewMode}:${cameraPosition.join(",")}:${homeTarget.join(",")}`;
-  const isShowcase = viewerState.viewMode === "showcase";
+  const cameraHomeKey = `${product.modelUrl ?? "none"}:${effectiveViewMode}:${cameraPosition.join(",")}:${homeTarget.join(",")}`;
+  const isShowcase = effectiveViewMode === "showcase";
+  const requiresRoomOpening = effectiveViewMode === "experience" && !roomUnavailable;
+  // The room guard and auto-grounding both consume the final model frame.
+  // Start the automatic intro only after that opening pose is stable.
+  const introReady = modelReady
+    && !modelLoadError
+    && (!requiresRoomOpening || Boolean(roomCollisionRoot && modelFrame));
   const hotspotNavigation = useMemo(
     () => resolveHotspotNavigationRuntime(product, {
       disabled: import.meta.env.VITE_DISABLE_HOTSPOT_NAVIGATION === "true",
@@ -325,7 +354,8 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
   }
 
   function handleHotspotClick(hotspot) {
-    if (quickView) return;
+    if (quickViewFull && !hotspotPointerDownRef.current) return;
+    hotspotPointerDownRef.current = false;
     const hotspotId = hotspot.id ?? hotspot.localId;
     // Only count real visitor engagement, not the admin's own preview clicks.
     if (mode !== "admin-preview") recordHotspotClick(product.id, hotspotId);
@@ -344,6 +374,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     const hotspot = hotspotNavigation.entries[nextIndex];
     if (!hotspot) return;
     const hotspotId = hotspot.id ?? hotspot.localId;
+    setHotspotInteractionProductId(product.id);
     setActiveHotspotId(hotspotId);
     setRevealedHotspotId(null);
     const action = resolveHotspotAction(hotspot);
@@ -359,6 +390,7 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
 
   function startTour() {
     if (!tourEnabled) return;
+    setHotspotInteractionProductId(product.id);
     setTourState({ active: true, index: 0 });
     const step = tourSteps[0];
     setActiveHotspotId(step.hotspotId ?? null);
@@ -384,15 +416,17 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
 
   // Keyboard arrows advance/reverse an active guided tour; Escape stops it.
   useEffect(() => {
-    if (quickView || !tourEnabled || !tourState.active) return undefined;
+    if (!tourEnabled || !tourState.active) return undefined;
     function onKeyDown(event) {
       const target = event.target;
       if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveTour(1);
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveTour(-1);
       } else if (event.key === "Escape" && !revealedHotspotId) {
         stopTour();
@@ -400,21 +434,23 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
         event.stopImmediatePropagation();
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moveTour/stopTour read fresh state via the setTourState updater, so a stale closure is harmless
-  }, [quickView, revealedHotspotId, tourEnabled, tourState.active]);
+  }, [revealedHotspotId, tourEnabled, tourState.active]);
 
   useEffect(() => {
-    if (quickView || !hotspotNavigationEnabled || tourState.active) return undefined;
+    if (!hotspotNavigationEnabled || tourState.active) return undefined;
     function onKeyDown(event) {
       const target = event.target;
       if (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveHotspotNavigation(1);
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         moveHotspotNavigation(-1);
       } else if (event.key === "Escape" && activeHotspotNavigationIndex >= 0 && !revealedHotspotId) {
         closeHotspotNavigation();
@@ -422,18 +458,18 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
         event.stopImmediatePropagation();
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
     // moveHotspotNavigation is refreshed whenever the state it reads below changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeHotspotNavigationIndex, hotspotNavigationEnabled, quickView, revealedHotspotId, tourState.active]);
+  }, [activeHotspotNavigationIndex, hotspotNavigationEnabled, revealedHotspotId, tourState.active]);
 
   function closeHotspotDetail() {
     setRevealedHotspotId(null);
   }
 
   useEffect(() => {
-    if (quickView || !revealedHotspotId) return undefined;
+    if (!revealedHotspotId) return undefined;
     function onKeyDown(event) {
       if (event.key !== "Escape") return;
       setRevealedHotspotId(null);
@@ -442,12 +478,14 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [quickView, revealedHotspotId]);
+  }, [revealedHotspotId]);
 
   function handleCameraInteractionStart() {
     pendingHotspotActionRef.current = null;
+    hotspotPointerDownRef.current = false;
     setRevealedHotspotId(null);
-    setActiveHotspotId(null);
+    // Keep the annotation navigation dock available while the customer rotates
+    // the model; closing the selected annotation is an explicit action.
   }
 
   function copyLink() {
@@ -471,9 +509,63 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
     await shellRef.current?.requestFullscreen?.();
   }
 
+  const viewerInfoPanel = !quickViewFull && (
+    <ViewerInfoPanel
+      compact={quickViewFull}
+      hideHeading={quickViewFull}
+      currentTourStep={currentTourStep}
+      currentHotspotNavigationEntry={currentHotspotNavigationEntry}
+      hotspotNavigationEnabled={hotspotNavigationEnabled}
+      hotspotNavigationIndex={activeHotspotNavigationIndex}
+      hotspotNavigationLength={hotspotNavigation.entries.length}
+      hotspotsVisible={viewerState.hotspotsVisible}
+      isFullscreen={isFullscreen}
+      modelLoadError={modelLoadError}
+      environmentDegraded={environmentTimedOut}
+      roomFallback={roomUnavailable}
+      onCopyLink={copyLink}
+      onRetryModel={handleRetryModel}
+      onRetryRoom={handleRetryRoom}
+      onFullscreen={toggleFullscreen}
+      onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
+      onHotspotNavigationClose={closeHotspotNavigation}
+      onHotspotNavigationMove={moveHotspotNavigation}
+      onScreenshot={downloadScreenshot}
+      onStartTour={startTour}
+      onStopTour={stopTour}
+      onTourMove={moveTour}
+      product={product}
+      galleryIndex={galleryIndex}
+      onGalleryIndex={setGalleryIndex}
+      tourEnabled={tourEnabled}
+      tourState={tourState}
+      tourSteps={tourSteps}
+    />
+  );
+
+  const viewerControls = (
+    <ViewerLeftControls
+      activeColorId={activeVariant.activeColorId}
+      activeMaterialId={activeVariant.activeMaterialId}
+      environmentConfig={viewerState.environmentConfig}
+      floorConfig={viewerState.floorConfig}
+      hiddenLayers={viewerState.hiddenLayers}
+      lightingConfig={viewerState.lightingConfig}
+      collapsed={quickViewFull ? false : leftPanelCollapsed}
+      quickRail={quickViewFull}
+      showHeader={!quickViewFull}
+      onConfigSection={updateConfigSection}
+      onToggleCollapsed={() => setLeftPanelCollapsed((value) => !value)}
+      onState={updateViewerState}
+      product={product}
+      viewerMode={mode}
+      viewMode={viewerState.viewMode}
+    />
+  );
+
   return (
     <section
-      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${showroomModal ? " public-product-viewer--showroom-modal" : ""}${quickView ? " public-product-viewer--quick-view" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
+      className={`public-product-viewer${embedded ? " public-product-viewer--embedded" : ""}${showroomModal ? " public-product-viewer--showroom-modal" : ""}${quickViewFull ? " public-product-viewer--quick-view-full" : ""}${quickViewFull && leftPanelCollapsed ? " public-product-viewer--quick-left-rail-collapsed" : ""}${uiHidden ? " public-product-viewer--ui-hidden" : ""}`}
       data-model-ready={modelReady ? "true" : "false"}
       data-scene-preparation={sceneState.status}
       ref={shellRef}
@@ -515,19 +607,33 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               environmentTimedOut={environmentTimedOut}
               floorConfig={viewerState.floorConfig}
               hiddenLayers={viewerState.hiddenLayers}
-              hotspotsVisible={!quickView && viewerState.hotspotsVisible && !activeHotspot}
+              hotspotsVisible={viewerState.hotspotsVisible && !activeHotspot && hotspotsReadyForInteraction}
               lightingConfig={viewerState.lightingConfig}
+              lightingTarget={modelFrame?.center ?? [0, 1, 0]}
               modelRetryToken={modelRetryToken}
               modelTimedOut={modelTimedOut}
               modelUrl={modelFetchUrl}
               onEnvironmentError={handleEnvironmentError}
               onEnvironmentReady={handleEnvironmentReady}
               onHotspotClick={handleHotspotClick}
+              onHotspotPointerDown={() => {
+                if (quickViewFull && !hotspotsReadyForInteraction) return;
+                hotspotPointerDownRef.current = true;
+                setHotspotInteractionProductId(product.id);
+              }}
               onModelError={handleModelError}
               onModelReady={handleModelReady}
+              onRoomError={handleRoomError}
+              onRoomCollisionRoot={setRoomCollisionRoot}
+              roomCollisionRoot={roomCollisionRoot}
+              onRoomReady={handleRoomReady}
+              experienceConfig={roomFetchUrl ? { ...viewerState.experienceConfig, roomUrl: roomFetchUrl } : null}
+              productTransform={viewerState.experienceConfig?.productTransform}
               qualityProfile={quality.profile}
+              roomRetryToken={roomRetryToken}
+              roomTimedOut={sceneState.resources.room === "timed_out"}
               showHotspotNumbers={hotspotNavigationEnabled && hotspotNavigation.showNumbers}
-              viewMode={viewerState.viewMode}
+              viewMode={effectiveViewMode}
             />
             <OrbitControls
               dampingFactor={0.15}
@@ -546,13 +652,33 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
               homeKey={cameraHomeKey}
               homePose={{ position: cameraPosition, target: homeTarget }}
               introConfig={introConfig}
-              introRequestKey={`${cameraHomeKey}:${introReplayCounter}`}
+              introReady={introReady}
+              introRequestKey={cameraHomeKey}
               onFocusComplete={completePendingHotspotAction}
               onUserInteractionStart={handleCameraInteractionStart}
               resetKey={0}
             />
+            <ExperienceCameraGuard
+              enabled={effectiveViewMode === "experience" && !roomUnavailable}
+              productFrame={modelFrame}
+              qualityProfile={quality.profile}
+              roomRoot={roomCollisionRoot}
+              safety={viewerState.experienceConfig?.cameraSafety}
+            />
         </Canvas>
-        {!modelReady && (
+        {modelLoadError ? (
+          <div className="pv-loading-overlay pv-loading-overlay--error" role="alert">
+            <div className="pv-loading-card">
+              <div>
+                <div className="pv-loading-title">{t("info.modelLoadError")}</div>
+                <div className="pv-loading-detail">{product.name}</div>
+              </div>
+              <button className="pv-loading-action" onClick={handleRetryModel} type="button">
+                {t("info.retryModelLoad")}
+              </button>
+            </div>
+          </div>
+        ) : !modelReady && (
           <div className="pv-loading-overlay" role="status" aria-live="polite">
             <div className="pv-loading-card">
               <div className="pv-loading-spinner" aria-hidden="true" />
@@ -563,78 +689,61 @@ function ProductViewerSession({ mode, modelErrorActionLabel, onModelErrorAction,
             </div>
           </div>
         )}
-        {quickView && modelLoadError && (
-          <div className="pv-loading-overlay pv-loading-overlay--error" role="alert">
-            <div className="pv-loading-card">
-              <div>
-                <div className="pv-loading-title">{t("info.modelLoadError")}</div>
-                <div className="pv-loading-detail">{product.name}</div>
-              </div>
-              {/* quick-view already has a working, tested retry story at the
-                  app level (PublicWebsite.jsx's `retry()` bumps a nonce that
-                  refetches the whole config and remounts this session) — a
-                  second, resource-scoped retry button here would just be a
-                  redundant, identically-labeled duplicate. Non-quick-view
-                  modes have no equivalent, so they get lifecycle.retryResource
-                  wired directly (see ViewerInfoPanel below). */}
-              {onModelErrorAction && modelErrorActionLabel && (
-                <button className="pv-loading-action" onClick={onModelErrorAction} type="button">
-                  {modelErrorActionLabel}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
-      {quickView ? null : modelReady && uiHidden ? (
+      {modelReady && uiHidden ? (
         <button className="pv-restore-ui" type="button" onClick={() => setUiHidden(false)} title={t("controls.showUi")}>
           <PanelRightOpen aria-hidden="true" />
         </button>
       ) : modelReady ? (
         <>
-          <ViewerLeftControls
-            activeColorId={activeVariant.activeColorId}
-            activeMaterialId={activeVariant.activeMaterialId}
-            environmentConfig={viewerState.environmentConfig}
-            floorConfig={viewerState.floorConfig}
-            hiddenLayers={viewerState.hiddenLayers}
-            lightingConfig={viewerState.lightingConfig}
-            collapsed={leftPanelCollapsed}
-            onConfigSection={updateConfigSection}
-            onToggleCollapsed={() => setLeftPanelCollapsed((value) => !value)}
-            onState={updateViewerState}
-            product={product}
-            viewMode={viewerState.viewMode}
-          />
-          <ViewerInfoPanel
-            currentTourStep={currentTourStep}
-            currentHotspotNavigationEntry={currentHotspotNavigationEntry}
-            hotspotNavigationEnabled={hotspotNavigationEnabled}
-            hotspotNavigationIndex={activeHotspotNavigationIndex}
-            hotspotNavigationLength={hotspotNavigation.entries.length}
-            hotspotsVisible={viewerState.hotspotsVisible}
-            isFullscreen={isFullscreen}
-            modelLoadError={modelLoadError}
-            environmentDegraded={environmentTimedOut}
-            onCopyLink={copyLink}
-            onRetryModel={handleRetryModel}
-            onFullscreen={toggleFullscreen}
-            onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
-            onHotspotNavigationClose={closeHotspotNavigation}
-            onHotspotNavigationMove={moveHotspotNavigation}
-            onScreenshot={downloadScreenshot}
-            onStartTour={startTour}
-            onStopTour={stopTour}
-            onTourMove={moveTour}
-            product={product}
-            galleryIndex={galleryIndex}
-            onGalleryIndex={setGalleryIndex}
-            tourEnabled={tourEnabled}
-            tourState={tourState}
-            tourSteps={tourSteps}
-          />
-          {activeHotspot && (
+          {quickViewFull ? (
+            <>
+              <QuickViewCustomization
+                open={!leftPanelCollapsed}
+                onToggle={() => setLeftPanelCollapsed((value) => !value)}
+              >
+                {viewerControls}
+              </QuickViewCustomization>
+              <ViewerExploreDock
+                currentHotspotNavigationEntry={currentHotspotNavigationEntry}
+                hotspotNavigationEnabled={hotspotNavigationEnabled}
+                hotspotNavigationIndex={activeHotspotNavigationIndex}
+                hotspotNavigationLength={hotspotNavigation.entries.length}
+                onHotspotNavigationClose={closeHotspotNavigation}
+                onHotspotNavigationMove={moveHotspotNavigation}
+                onStopTour={stopTour}
+                onTourMove={moveTour}
+                tourState={tourState}
+                tourSteps={tourSteps}
+                currentTourStep={currentTourStep}
+              />
+              <ViewerToolbar
+                className="pv-canvas-toolbar"
+                hotspotsVisible={viewerState.hotspotsVisible}
+                isFullscreen={isFullscreen}
+                onCopyLink={copyLink}
+                onFullscreen={toggleFullscreen}
+                onHotspots={() => updateViewerState({ hotspotsVisible: !viewerState.hotspotsVisible })}
+                onScreenshot={downloadScreenshot}
+                onStartTour={startTour}
+                tourEnabled={tourEnabled}
+              />
+            </>
+          ) : (
+            <>
+              {viewerControls}
+              {viewerInfoPanel}
+            </>
+          )}
+          {quickViewFull && showRecommendations && (
+            <QuickViewRecommendationPanel
+              currentProductId={product.id}
+              onOpen={onOpenRecommendation}
+              products={recommendations}
+            />
+          )}
+          {activeHotspot && (!quickViewFull || hasHotspotInteraction) && (
             <HotspotDetailPanel
               hotspot={activeHotspot}
               onClose={closeHotspotDetail}
@@ -662,6 +771,40 @@ function CanvasCaptureController({ captureRef }) {
   return null;
 }
 
+function QuickViewCustomization({ children, open, onToggle }) {
+  const { t } = useTranslation("viewer");
+
+  return (
+    <div className={`pv-quick-view-customization${open ? " is-open" : ""}`}>
+      <button
+        aria-expanded={open}
+        aria-label={t("controls.customize")}
+        className="pv-quick-view-customization__trigger"
+        onClick={onToggle}
+        type="button"
+      >
+        <SlidersHorizontal aria-hidden="true" />
+        <span>{t("controls.customize")}</span>
+      </button>
+      <div className="pv-quick-view-customization__drawer" hidden={!open}>
+        <div className="pv-quick-view-customization__drawer-header">
+          <span className="pv-quick-view-customization__drawer-title">{t("controls.heading")}</span>
+          <button
+            aria-label={t("controls.collapse")}
+            className="pv-quick-view-customization__close"
+            onClick={onToggle}
+            title={t("controls.collapseTitle")}
+            type="button"
+          >
+            <PanelLeftClose aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function ViewerLeftControls({
   activeColorId,
   activeMaterialId,
@@ -674,6 +817,8 @@ function ViewerLeftControls({
   onToggleCollapsed,
   onState,
   product,
+  quickRail = false,
+  showHeader = true,
   viewMode,
 }) {
   const { t } = useTranslation("viewer");
@@ -682,6 +827,8 @@ function ViewerLeftControls({
   const usableMaterials = product.materials.filter(isUsableMaterialVariant);
   const layers = listHotspotLayers(product.hotspots);
   const hiddenLayers = Array.isArray(hiddenLayersProp) ? hiddenLayersProp : [];
+  const lighting = normalizeProductLightingConfig(lightingConfig);
+  const isDaylight = lighting.presentation === "daylight";
 
   function toggleLayer(layerId) {
     const next = hiddenLayers.includes(layerId)
@@ -690,30 +837,37 @@ function ViewerLeftControls({
     onState({ hiddenLayers: next });
   }
 
+  function setLightingPresentation(presentation) {
+    onConfigSection("lightingConfig", createProductLightingPreset(presentation));
+  }
+
   return (
-    <aside className={`pv-left-panel${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label={t("controls.ariaLabel")}>
-      <div className="pv-left-panel__header">
-        {!collapsed && <span>{t("controls.heading")}</span>}
-        <button
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? t("controls.expand") : t("controls.collapse")}
-          onClick={onToggleCollapsed}
-          title={collapsed ? t("controls.expandTitle") : t("controls.collapseTitle")}
-          type="button"
-        >
-          {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-        </button>
-      </div>
+    <aside className={`pv-left-panel${quickRail ? " pv-left-panel--quick-rail" : ""}${collapsed ? " pv-left-panel--collapsed" : ""}`} aria-label={t("controls.ariaLabel")}>
+      {showHeader && (
+        <div className="pv-left-panel__header">
+          {!collapsed && <span>{t("controls.heading")}</span>}
+          <button
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t("controls.expand") : t("controls.collapse")}
+            onClick={onToggleCollapsed}
+            title={collapsed ? t("controls.expandTitle") : t("controls.collapseTitle")}
+            type="button"
+          >
+            {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+          </button>
+        </div>
+      )}
 
       {!collapsed && (
         <>
-      <section className="pv-control-group">
+      <section className="pv-control-group pv-control-group--view-mode">
         <h2>{t("controls.viewHeading")}</h2>
         <div className="pv-segmented" role="group" aria-label={t("controls.viewModeAriaLabel")}>
           {VIEW_MODES.map((mode) => (
             <button
               aria-pressed={viewMode === mode.value}
               className={viewMode === mode.value ? "is-active" : ""}
+              disabled={mode.value === "showcase" && isDaylight}
               key={mode.value}
               onClick={() => onState({ viewMode: mode.value })}
               type="button"
@@ -722,6 +876,7 @@ function ViewerLeftControls({
             </button>
           ))}
         </div>
+        {isDaylight && <p className="pv-control-hint">{t("controls.showcaseUnavailableInDaylight")}</p>}
       </section>
 
       {floorConfig && (
@@ -758,33 +913,25 @@ function ViewerLeftControls({
         </section>
       )}
 
-      {lightingConfig && (
-        <section className="pv-control-group">
-          <h2>{t("controls.lightingHeading")}</h2>
-          <label className="pv-field">
-            <span>{t("controls.lightingAmbient", { percent: Math.round((lightingConfig.ambientIntensity ?? 0.6) * 100) })}</span>
-            <input
-              max="2"
-              min="0"
-              onChange={(event) => onConfigSection("lightingConfig", { ambientIntensity: parseFloat(event.target.value) })}
-              step="0.05"
-              type="range"
-              value={lightingConfig.ambientIntensity ?? 0.6}
-            />
-          </label>
-          <label className="pv-field">
-            <span>{t("controls.lightingKey", { percent: Math.round((lightingConfig.dirIntensity ?? 1) * 100) })}</span>
-            <input
-              max="3"
-              min="0"
-              onChange={(event) => onConfigSection("lightingConfig", { dirIntensity: parseFloat(event.target.value) })}
-              step="0.05"
-              type="range"
-              value={lightingConfig.dirIntensity ?? 1}
-            />
-          </label>
-        </section>
-      )}
+      <section className="pv-control-group">
+        <h2>{t("controls.lightingHeading")}</h2>
+        <p className="pv-control-hint">{t("controls.lightingLocalOnly")}</p>
+        <div className="pv-segmented" role="group" aria-label={t("controls.lightingHeading")}>
+          {["studio", "daylight"].map((presentation) => (
+            <button
+              aria-pressed={lighting.presentation === presentation}
+              className={lighting.presentation === presentation ? "is-active" : ""}
+              key={presentation}
+              disabled={presentation === "daylight" && isShowcase}
+              onClick={() => setLightingPresentation(presentation)}
+              type="button"
+            >
+              {t(`controls.lighting${presentation === "studio" ? "Studio" : "Daylight"}`)}
+            </button>
+          ))}
+        </div>
+        {isShowcase && <p className="pv-control-hint">{t("controls.daylightOrbitOnly")}</p>}
+      </section>
 
       {environmentConfig && (
         <section className="pv-control-group">
@@ -862,6 +1009,8 @@ function ViewerLeftControls({
 }
 
 function ViewerInfoPanel({
+  compact = false,
+  hideHeading = false,
   currentTourStep,
   currentHotspotNavigationEntry,
   hotspotNavigationEnabled,
@@ -871,8 +1020,10 @@ function ViewerInfoPanel({
   isFullscreen,
   modelLoadError,
   environmentDegraded,
+  roomFallback,
   onCopyLink,
   onRetryModel,
+  onRetryRoom,
   onFullscreen,
   onHotspots,
   onHotspotNavigationClose,
@@ -893,23 +1044,33 @@ function ViewerInfoPanel({
   const activeGalleryIndex = Math.min(galleryIndex, Math.max(0, gallery.length - 1));
 
   return (
-    <aside className="pv-info-panel" aria-label={t("info.ariaLabel")}>
-      <div className="pv-info-heading">
-        <Badge className="public-content-badge" variant="info">{t("info.badge")}</Badge>
-        <h1>{product.name}</h1>
-        {product.description && <p>{product.description}</p>}
-        {modelLoadError && (
-          <p className="pv-warning">
-            {t("info.modelLoadError")}
-            <button className="pv-retry-inline" onClick={onRetryModel} type="button">
-              {t("info.retryModelLoad")}
-            </button>
-          </p>
-        )}
-        {!modelLoadError && environmentDegraded && (
-          <p className="pv-warning pv-warning--degraded" role="status">{t("info.environmentDegraded")}</p>
-        )}
-      </div>
+    <aside className={`pv-info-panel${compact ? " pv-info-panel--compact" : ""}`} aria-label={t("info.ariaLabel")}>
+      {!hideHeading && (
+        <div className="pv-info-heading">
+          <Badge className="public-content-badge" variant="info">{t("info.badge")}</Badge>
+          <h1>{product.name}</h1>
+          {product.description && <p>{product.description}</p>}
+          {modelLoadError && (
+            <p className="pv-warning">
+              {t("info.modelLoadError")}
+              <button className="pv-retry-inline" onClick={onRetryModel} type="button">
+                {t("info.retryModelLoad")}
+              </button>
+            </p>
+          )}
+          {!modelLoadError && environmentDegraded && (
+            <p className="pv-warning pv-warning--degraded" role="status">{t("info.environmentDegraded")}</p>
+          )}
+          {roomFallback && (
+            <p className="pv-warning pv-warning--degraded" role="status">
+              {t("info.experienceRoomUnavailable")}
+              <button className="pv-retry-inline" onClick={onRetryRoom} type="button">
+                {t("info.retryExperienceRoom")}
+              </button>
+            </p>
+          )}
+        </div>
+      )}
 
       {gallery.length > 0 && (
         <ProductGalleryCarousel
@@ -919,6 +1080,63 @@ function ViewerInfoPanel({
         />
       )}
 
+      <ViewerExploreContent
+        currentHotspotNavigationEntry={currentHotspotNavigationEntry}
+        currentTourStep={currentTourStep}
+        hotspotNavigationEnabled={hotspotNavigationEnabled}
+        hotspotNavigationIndex={hotspotNavigationIndex}
+        hotspotNavigationLength={hotspotNavigationLength}
+        onHotspotNavigationClose={onHotspotNavigationClose}
+        onHotspotNavigationMove={onHotspotNavigationMove}
+        onStopTour={onStopTour}
+        onTourMove={onTourMove}
+        tourState={tourState}
+        tourSteps={tourSteps}
+      />
+      <ViewerToolbar
+        hotspotsVisible={hotspotsVisible}
+        isFullscreen={isFullscreen}
+        onCopyLink={onCopyLink}
+        onFullscreen={onFullscreen}
+        onHotspots={onHotspots}
+        onScreenshot={onScreenshot}
+        onStartTour={onStartTour}
+        tourEnabled={tourEnabled}
+      />
+    </aside>
+  );
+}
+
+function ViewerExploreDock(props) {
+  const { t } = useTranslation("viewer");
+  const hasOpenAnnotation = props.hotspotNavigationEnabled && Boolean(props.currentHotspotNavigationEntry);
+  if (!props.tourState.active && !hasOpenAnnotation) return null;
+
+  return (
+    <aside className="pv-quick-view-explore-dock" aria-label={t("controls.explore")}>
+      <ViewerExploreContent {...props} showNavigationWhenInactive={false} />
+    </aside>
+  );
+}
+
+function ViewerExploreContent({
+  currentHotspotNavigationEntry,
+  currentTourStep,
+  hotspotNavigationEnabled,
+  hotspotNavigationIndex,
+  hotspotNavigationLength,
+  onHotspotNavigationClose,
+  onHotspotNavigationMove,
+  onStopTour,
+  onTourMove,
+  showNavigationWhenInactive = true,
+  tourState,
+  tourSteps,
+}) {
+  const { t } = useTranslation("viewer");
+
+  return (
+    <>
       {tourState.active && currentTourStep && (
         <div className="pv-tour-panel">
           <span>{tourState.index + 1} / {tourSteps.length}</span>
@@ -932,7 +1150,7 @@ function ViewerInfoPanel({
         </div>
       )}
 
-      {hotspotNavigationEnabled && (
+      {hotspotNavigationEnabled && (showNavigationWhenInactive || currentHotspotNavigationEntry) && (
         <div className="pv-annotation-nav" aria-live="polite">
           <span>
             {hotspotNavigationIndex >= 0
@@ -953,26 +1171,90 @@ function ViewerInfoPanel({
           </div>
         </div>
       )}
+    </>
+  );
+}
 
-      <div className="pv-toolbar" aria-label={t("info.toolbarAriaLabel")}>
-        {tourEnabled && (
-          <IconButton label={t("info.startTour")} onClick={onStartTour}>
-            <Navigation aria-hidden="true" />
-          </IconButton>
-        )}
-        <IconButton label={hotspotsVisible ? t("info.hideHotspots") : t("info.showHotspots")} onClick={onHotspots}>
-          {hotspotsVisible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+function ViewerToolbar({
+  className = "",
+  hotspotsVisible,
+  isFullscreen,
+  onCopyLink,
+  onFullscreen,
+  onHotspots,
+  onScreenshot,
+  onStartTour,
+  tourEnabled,
+}) {
+  const { t } = useTranslation("viewer");
+
+  return (
+    <div className={`pv-toolbar ${className}`.trim()} aria-label={t("info.toolbarAriaLabel")}>
+      {tourEnabled && (
+        <IconButton label={t("info.startTour")} onClick={onStartTour}>
+          <Navigation aria-hidden="true" />
         </IconButton>
-        <IconButton label={isFullscreen ? t("info.exitFullscreen") : t("info.fullscreen")} onClick={onFullscreen}>
-          {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-        </IconButton>
-        <IconButton label={t("info.copyLink")} onClick={onCopyLink}>
-          <Copy aria-hidden="true" />
-        </IconButton>
-        <IconButton label={t("info.screenshot")} onClick={onScreenshot}>
-          <ImageDown aria-hidden="true" />
-        </IconButton>
+      )}
+      <IconButton label={hotspotsVisible ? t("info.hideHotspots") : t("info.showHotspots")} onClick={onHotspots}>
+        {hotspotsVisible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+      </IconButton>
+      <IconButton label={isFullscreen ? t("info.exitFullscreen") : t("info.fullscreen")} onClick={onFullscreen}>
+        {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+      </IconButton>
+      <IconButton label={t("info.copyLink")} onClick={onCopyLink}>
+        <Copy aria-hidden="true" />
+      </IconButton>
+      <IconButton label={t("info.screenshot")} onClick={onScreenshot}>
+        <ImageDown aria-hidden="true" />
+      </IconButton>
+    </div>
+  );
+}
+
+export function QuickViewRecommendationPanel({ currentProductId, onOpen, products }) {
+  const { t } = useTranslation("public");
+  const [visibleCount, setVisibleCount] = useState(2);
+  const nextProducts = Array.isArray(products)
+    ? products.filter((product) => product?.id && product.id !== currentProductId)
+    : [];
+  const visibleProducts = nextProducts.slice(0, visibleCount);
+
+  return (
+    <aside className="pv-recommendation-panel pv-recommendation-panel--catalog" aria-label={t("quickView.nextAriaLabel")}>
+      <div className="pv-recommendation-panel__heading">
+        <span>{t("quickView.nextKicker")}</span>
+        <h2>{t("quickView.nextHeading")}</h2>
+        <p>{t("quickView.nextDescription")}</p>
       </div>
+      {nextProducts.length > 0 ? (
+        <div className="pv-recommendation-list" role="list">
+          {visibleProducts.map((product) => (
+            <button className="pv-recommendation-card pv-recommendation-card--visual" key={product.id} onClick={() => onOpen?.(product.id)} type="button">
+              <span className="pv-recommendation-card__media" aria-hidden="true">
+                {product.thumbnailUrl ? (
+                  <img alt="" src={product.thumbnailUrl} />
+                ) : (
+                  <span className="pv-recommendation-card__visual-fallback">
+                    <Box />
+                    <span>3D</span>
+                  </span>
+                )}
+              </span>
+              <span className="pv-recommendation-card__content">
+                <strong>{product.name}</strong>
+                {product.description && <small>{product.description}</small>}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="pv-recommendation-panel__empty">{t("quickView.noNextModels")}</p>
+      )}
+      {visibleCount < nextProducts.length && (
+        <button className="pv-recommendation-panel__load-more" onClick={() => setVisibleCount((count) => count + 2)} type="button">
+          {t("quickView.loadMore")}
+        </button>
+      )}
     </aside>
   );
 }

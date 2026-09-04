@@ -7,19 +7,24 @@ import {
   CheckCircle2,
   Clock3,
   Database,
-  ExternalLink,
   FileWarning,
   Gauge,
+  Image,
   Package,
   RefreshCcw,
   ShieldAlert,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AdminError, StatusBadge } from "./AdminCommon";
-import { DataTable } from "./primitives/DataTable.jsx";
 import { PageHeader } from "./primitives/PageHeader.jsx";
 import {
-  loadAdminAssets,
+  AssetComposition,
+  OperationsPulse,
+  ReadinessGauge,
+  VisualAssetsPanel,
+} from "./OpsOverviewVisuals.jsx";
+import {
+  loadAdminAssetsPage,
   loadAdminProductsPage,
   loadAdminShowrooms,
   loadAssetStatusCounts,
@@ -32,12 +37,19 @@ import {
   buildOpsOverview,
   formatBytes,
   formatRelativeTime,
+  normalizeOpsOverviewView,
 } from "./opsOverviewModel";
+import {
+  formatOpsAuditAction,
+  getOpsOverviewStatus,
+} from "./opsOverviewPresentation";
 
 const PAGE_LIMIT = 100;
+const AUDIT_READ_PERMISSIONS = new Set(["system.audit.read", "org.audit.read"]);
 
-export function OpsOverviewPage({ adminApiKey, onNavigate }) {
+export function OpsOverviewPage({ adminApiKey, onNavigate, permissions = [], search = "" }) {
   const { t } = useTranslation("admin");
+  const canReadAudit = permissions.some((permission) => AUDIT_READ_PERMISSIONS.has(permission));
   const [state, setState] = useState({
     loading: true,
     refreshing: false,
@@ -59,20 +71,20 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
     if (refreshing) {
       setState((current) => ({ ...current, refreshing: true, errors: [] }));
     }
-    const result = await fetchOpsOverviewSources(adminApiKey);
+    const result = await fetchOpsOverviewSources(adminApiKey, { canReadAudit });
     if (requestIdRef.current === requestId) {
       setState((current) => mergeOverviewState(current, result));
     }
-  }, [adminApiKey]);
+  }, [adminApiKey, canReadAudit]);
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
-    fetchOpsOverviewSources(adminApiKey).then((result) => {
+    fetchOpsOverviewSources(adminApiKey, { canReadAudit }).then((result) => {
       if (requestIdRef.current === requestId) {
         setState((current) => mergeOverviewState(current, result));
       }
     });
-  }, [adminApiKey]);
+  }, [adminApiKey, canReadAudit]);
 
   const overview = useMemo(() => buildOpsOverview({
     products: state.products,
@@ -84,6 +96,21 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
     assetTriage: state.assetTriage,
     auditEvents: state.auditEvents,
   }), [state.products, state.productTotals, state.showrooms, state.showroomTotals, state.assets, state.assetTotals, state.assetTriage, state.auditEvents]);
+  const operationsStatus = getOpsOverviewStatus({ errors: state.errors, issues: overview.issues });
+  const activeView = normalizeOpsOverviewView(new URLSearchParams(search).get("view"));
+  const [visibleGroupCount, setVisibleGroupCount] = useState(6);
+  const selectView = useCallback((view) => {
+    const params = new URLSearchParams(search);
+    params.set("view", view);
+    onNavigate(`/admin?${params.toString()}`);
+  }, [onNavigate, search]);
+  const OperationsStatusIcon = operationsStatus === "healthy"
+    ? CheckCircle2
+    : operationsStatus === "partial"
+      ? Database
+      : operationsStatus === "critical"
+        ? ShieldAlert
+        : AlertTriangle;
 
   if (state.loading) {
     return <OpsOverviewSkeleton />;
@@ -96,7 +123,13 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
         description={t("opsOverview.tagline")}
         actions={
           <>
-            <span className="admin-ops-header__updated">{t("opsOverview.updated", { time: formatRelativeTime(t, overview.generatedAt) })}</span>
+            <div className="admin-ops-header__meta">
+              <span className={`admin-ops-system-status admin-ops-system-status--${operationsStatus}`} role="status" aria-live="polite">
+                <OperationsStatusIcon size={14} aria-hidden="true" />
+                <span>{t(`opsOverview.systemStatus.${operationsStatus}`)}</span>
+              </span>
+              <span className="admin-ops-header__updated">{t("opsOverview.updated", { time: formatRelativeTime(t, overview.generatedAt) })}</span>
+            </div>
             <button
               type="button"
               className="admin-assets-button admin-assets-button--ghost"
@@ -115,22 +148,33 @@ export function OpsOverviewPage({ adminApiKey, onNavigate }) {
       {state.errors.length > 0 && (
         <div className="admin-ops-alerts">
           {state.errors.map((entry) => (
-            <AdminError key={entry.area} error={{ message: `${entry.area}: ${entry.message}` }} />
+            <AdminError
+              key={entry.area}
+              error={{ message: `${entry.area}: ${entry.message}` }}
+              onDismiss={() => setState((current) => ({
+                ...current,
+                errors: current.errors.filter((currentEntry) => currentEntry.area !== entry.area),
+              }))}
+            />
           ))}
         </div>
       )}
 
       <SummaryStrip overview={overview} onNavigate={onNavigate} />
 
-      <div className="admin-ops-grid">
-        <NeedsAttention issues={overview.issues} onNavigate={onNavigate} />
-        <AssetHealth overview={overview} onNavigate={onNavigate} />
+      <div className="admin-ops-insights">
+        <OperationsPulse pulse={overview.activityPulse} />
+        <PublishReadiness overview={overview} onNavigate={onNavigate} />
       </div>
 
-      <div className="admin-ops-grid admin-ops-grid--lower">
-        <PublishReadiness overview={overview} onNavigate={onNavigate} />
-        <RecentActivity events={overview.recentActivity} onNavigate={onNavigate} />
-      </div>
+      <OverviewTabs
+        activeView={activeView}
+        overview={overview}
+        onSelect={selectView}
+        onNavigate={onNavigate}
+        visibleGroupCount={visibleGroupCount}
+        onShowMore={() => setVisibleGroupCount((count) => count + 6)}
+      />
     </section>
   );
 }
@@ -177,13 +221,13 @@ function SummaryStrip({ overview, onNavigate }) {
         <button
           key={label}
           type="button"
-          className={`admin-ops-summary-card${tone ? ` admin-ops-summary-card--${tone}` : ""}`}
+          className={`admin-ops-summary-card${tone ? ` admin-ops-summary-card--${tone}` : ""}${value === 0 ? " admin-ops-summary-card--zero" : ""}`}
           onClick={() => onNavigate(href)}
         >
-          <span className="admin-ops-summary-card__icon"><Icon size={16} /></span>
+          <span className="admin-ops-summary-card__icon"><Icon size={17} aria-hidden="true" /></span>
           <span className="admin-ops-summary-card__body">
+            <span className="admin-ops-summary-card__label">{label}</span>
             <strong>{value}</strong>
-            <span>{label}</span>
             <small>{detail}</small>
           </span>
         </button>
@@ -192,92 +236,88 @@ function SummaryStrip({ overview, onNavigate }) {
   );
 }
 
-function useIssueText(entry) {
+function OverviewTabs({ activeView, overview, onSelect, onNavigate, visibleGroupCount, onShowMore }) {
   const { t } = useTranslation("admin");
-  const { i18n } = useTranslation();
-  const params = { ...entry.problemParams };
-  if (params.sizeBytes != null) {
-    params.size = formatBytes(params.sizeBytes, i18n.language);
-    delete params.sizeBytes;
-  }
-  if (params.modelStatus != null) {
-    params.state = t(`products.modelState.${params.modelStatus}`).toLowerCase();
-    delete params.modelStatus;
-  }
-  if (params.targetType != null) {
-    params.targetType = t(`audit.targetType.${params.targetType}`, { defaultValue: params.targetType });
-  }
-  return {
-    area: t(`opsOverview.area.${entry.area}`, { defaultValue: entry.area }),
-    problem: t(`opsOverview.problem.${entry.problemKey}`, params),
-    action: t(`opsOverview.action.${entry.actionKey}`),
+  const tabs = [
+    { id: "attention", icon: AlertTriangle, badge: overview.issueDigest.total },
+    { id: "assets", icon: Box, badge: overview.summary.assets.total },
+    { id: "activity", icon: Activity, badge: overview.activityDigest.total },
+    { id: "library", icon: Image },
+  ];
+  const handleKeyDown = (event, index) => {
+    const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+    const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + direction + tabs.length) % tabs.length;
+    const nextView = tabs[nextIndex].id;
+    onSelect(nextView);
+    event.currentTarget.parentElement?.querySelector(`[data-ops-tab="${nextView}"]`)?.focus();
   };
-}
-
-function NeedsAttention({ issues, onNavigate }) {
-  const { t } = useTranslation("admin");
-  const visible = issues.slice(0, 12);
   return (
-    <section className="admin-card admin-ops-panel admin-ops-panel--wide">
-      <div className="admin-card-header">
-        <div>
-          <h2>{t("opsOverview.needsAttentionHeading")}</h2>
-          <p>{issues.length === 0 ? t("opsOverview.noIssuesDetected") : t("opsOverview.issuesDetected", { count: issues.length })}</p>
-        </div>
+    <section className="admin-ops-tabs-shell">
+      <div className="admin-ops-tabs" role="tablist" aria-label={t("opsOverview.tabsAriaLabel")}>
+        {tabs.map(({ id, icon: Icon, badge }, index) => (
+          <button
+            key={id}
+            id={`ops-tab-${id}`}
+            data-ops-tab={id}
+            type="button"
+            role="tab"
+            aria-selected={activeView === id}
+            aria-controls={`ops-panel-${id}`}
+            tabIndex={activeView === id ? 0 : -1}
+            className={`admin-ops-tab${activeView === id ? " admin-ops-tab--active" : ""}`}
+            onClick={() => onSelect(id)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
+          >
+            <Icon size={15} aria-hidden="true" />
+            <span>{t(`opsOverview.tabs.${id}`)}</span>
+            {badge !== undefined && <strong>{badge}</strong>}
+          </button>
+        ))}
       </div>
-      {visible.length === 0 ? (
-        <div className="admin-ops-empty">
-          <CheckCircle2 size={20} />
-          <span>{t("opsOverview.noBlockersFound")}</span>
-        </div>
-      ) : (
-        <DataTable tableClassName="admin-assets-table admin-ops-issues-table">
-          <thead>
-            <tr>
-              <th>{t("opsOverview.colSeverity")}</th>
-              <th>{t("opsOverview.colArea")}</th>
-              <th>{t("opsOverview.colItem")}</th>
-              <th>{t("opsOverview.colProblem")}</th>
-              <th>{t("opsOverview.colUpdated")}</th>
-              <th>{t("opsOverview.colAction")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((entry) => (
-              <IssueRow key={entry.id} entry={entry} onNavigate={onNavigate} />
-            ))}
-          </tbody>
-        </DataTable>
-      )}
+      <div id={`ops-panel-${activeView}`} role="tabpanel" aria-labelledby={`ops-tab-${activeView}`} className="admin-ops-tab-panel">
+        {activeView === "attention" && <NeedsAttention digest={overview.issueDigest} visibleGroupCount={visibleGroupCount} onShowMore={onShowMore} onNavigate={onNavigate} />}
+        {activeView === "assets" && <AssetHealth overview={overview} onNavigate={onNavigate} />}
+        {activeView === "activity" && <RecentActivity events={overview.recentActivity} digest={overview.activityDigest} onNavigate={onNavigate} />}
+        {activeView === "library" && <LibraryPanel overview={overview} onNavigate={onNavigate} />}
+      </div>
     </section>
   );
 }
 
-function IssueRow({ entry, onNavigate }) {
+function NeedsAttention({ digest, visibleGroupCount, onShowMore, onNavigate }) {
   const { t } = useTranslation("admin");
-  const { area, problem, action } = useIssueText(entry);
+  const groups = digest.groups.slice(0, visibleGroupCount);
   return (
-    <tr className="admin-assets-row">
-      <td><SeverityPill severity={entry.severity} /></td>
-      <td>{area}</td>
-      <td className="admin-ops-item-cell">{entry.item}</td>
-      <td>{problem}</td>
-      <td>{formatRelativeTime(t, entry.timestamp)}</td>
-      <td className="admin-row-actions--icon">
-        <div className="admin-row-actions admin-row-actions--icon">
-          <button
-            type="button"
-            className="admin-assets-button admin-assets-button--icon"
-            aria-label={action}
-            title={action}
-            onClick={() => onNavigate(entry.href)}
-          >
-            <ExternalLink size={14} />
-          </button>
+    <section className="admin-card admin-ops-panel admin-ops-panel--attention">
+      <div className="admin-card-header">
+        <div><h2>{t("opsOverview.needsAttentionHeading")}</h2><p>{t("opsOverview.loadedIssueWindow", { count: digest.total })}</p></div>
+        <div className={`admin-ops-attention-total${digest.severity.critical > 0 ? " admin-ops-attention-total--critical" : ""}`} aria-label={t("opsOverview.attentionTotal", { count: digest.total })}><strong>{digest.total}</strong><span>{t("opsOverview.attentionTotal")}</span></div>
+      </div>
+      <div className="admin-ops-severity-summary">
+        {Object.entries(digest.severity).map(([severity, count]) => <div key={severity} className={`admin-ops-severity-summary__item--${severity}`}><SeverityPill severity={severity} /><strong>{count}</strong></div>)}
+      </div>
+      <IssueDistribution areas={digest.areas} total={digest.total} />
+      {groups.length === 0 ? <div className="admin-ops-empty"><CheckCircle2 size={20} /><span>{t("opsOverview.noBlockersFound")}</span></div> : (
+        <div className="admin-ops-issue-groups">
+          {groups.map((group) => <IssueGroupRow key={group.id} group={group} onNavigate={onNavigate} />)}
         </div>
-      </td>
-    </tr>
+      )}
+      {digest.groups.length > groups.length && <button type="button" className="admin-assets-button admin-assets-button--ghost admin-ops-show-more" onClick={onShowMore}>{t("opsOverview.showMoreGroups", { count: Math.min(6, digest.groups.length - groups.length) })}</button>}
+    </section>
   );
+}
+
+function IssueDistribution({ areas, total }) {
+  const { t } = useTranslation("admin");
+  return <div className="admin-ops-issue-distribution"><div><strong>{t("opsOverview.issuesByArea")}</strong><span>{t("opsOverview.issuesDetected", { count: total })}</span></div><div className="admin-ops-issue-distribution__bar" role="img" aria-label={t("opsOverview.issueDistributionAriaLabel", { asset: areas[0]?.count ?? 0, product: areas[1]?.count ?? 0, showroom: areas[2]?.count ?? 0, audit: areas[3]?.count ?? 0 })}>{areas.filter(({ count }) => count > 0).map(({ area, count }) => <i key={area} className={`admin-ops-issue-distribution__segment admin-ops-issue-distribution__segment--${area.toLowerCase()}`} style={{ "--ops-segment": count }} />)}</div><div className="admin-ops-issue-distribution__legend">{areas.map(({ area, count }) => <span key={area}><i className={`admin-ops-issue-distribution__dot admin-ops-issue-distribution__dot--${area.toLowerCase()}`} />{t(`opsOverview.area.${area}`)} <strong>{count}</strong></span>)}</div></div>;
+}
+
+function IssueGroupRow({ group, onNavigate }) {
+  const { t } = useTranslation("admin");
+  return <button type="button" className="admin-ops-issue-group" onClick={() => onNavigate(group.href)}><span className="admin-ops-issue-group__severity"><SeverityPill severity={group.severity} /></span><span className="admin-ops-issue-group__copy"><strong>{t(`opsOverview.problemGroup.${group.problemKey}`)}</strong><small>{t(`opsOverview.area.${group.area}`)} · {group.examples.join(" · ")}</small></span><span className="admin-ops-issue-group__meta"><strong>{group.count}</strong><small>{formatRelativeTime(t, group.latestTimestamp)}</small></span></button>;
 }
 
 function AssetHealth({ overview, onNavigate }) {
@@ -285,7 +325,7 @@ function AssetHealth({ overview, onNavigate }) {
   const { assetHealth, summary } = overview;
   const status = assetHealth.byStatus;
   return (
-    <section className="admin-card admin-ops-panel">
+    <section className="admin-card admin-ops-panel admin-ops-panel--assets">
       <div className="admin-card-header">
         <div>
           <h2>{t("opsOverview.assetHealthHeading")}</h2>
@@ -293,12 +333,7 @@ function AssetHealth({ overview, onNavigate }) {
         </div>
       </div>
 
-      <div className="admin-ops-health-grid">
-        <HealthButton labelKey="READY" value={status.ready} status="READY" href="/admin/assets?status=READY" onNavigate={onNavigate} />
-        <HealthButton labelKey="PENDING" value={status.pending} status="PENDING" href="/admin/assets?status=PENDING" onNavigate={onNavigate} />
-        <HealthButton labelKey="INVALID" value={status.invalid} status="INVALID" href="/admin/assets?status=INVALID" onNavigate={onNavigate} />
-        <HealthButton labelKey="MISSING" value={status.missing} status="MISSING" href="/admin/assets?status=MISSING" onNavigate={onNavigate} />
-      </div>
+      <AssetComposition counts={{ ...status, ...summary.assets }} onNavigate={onNavigate} />
 
       {/* Rollup counts only — no server-side filter exists for "missing
           preview" or "preview failed" (Phase 4b dropped the image/preview
@@ -322,12 +357,13 @@ function AssetHealth({ overview, onNavigate }) {
           <p>{t("opsOverview.noLargeAssets")}</p>
         ) : (
           <ul>
-            {assetHealth.largeAssets.map((asset) => (
+            {assetHealth.largeAssets.slice(0, 3).map((asset) => (
               <LargeAssetRow key={asset.id} asset={asset} onNavigate={onNavigate} />
             ))}
           </ul>
         )}
       </div>
+      <button type="button" className="admin-assets-button admin-assets-button--ghost admin-ops-panel-cta" onClick={() => onNavigate("/admin/assets")}>{t("opsOverview.viewAssets")}</button>
     </section>
   );
 }
@@ -347,42 +383,42 @@ function LargeAssetRow({ asset, onNavigate }) {
 function PublishReadiness({ overview, onNavigate }) {
   const { t } = useTranslation("admin");
   const { products, showrooms } = overview.summary;
-  const productIssues = overview.issues.filter((issue) => issue.area === "Product");
-  const showroomIssues = overview.issues.filter((issue) => issue.area === "Showroom");
   return (
-    <section className="admin-card admin-ops-panel">
+    <section className="admin-card admin-ops-panel admin-ops-panel--readiness">
       <div className="admin-card-header">
         <div>
           <h2>{t("opsOverview.publishReadinessHeading")}</h2>
           <p>{t("opsOverview.publishReadinessTagline")}</p>
         </div>
       </div>
+      <ReadinessGauge readiness={overview.publishReadiness} />
       <div className="admin-ops-readiness">
         <ReadinessRow icon={Package} label={t("opsOverview.productDrafts")} value={products.draft} href="/admin/products?status=DRAFT" onNavigate={onNavigate} />
         <ReadinessRow icon={Archive} label={t("opsOverview.archivedProducts")} value={products.archived} href="/admin/products?status=ARCHIVED" onNavigate={onNavigate} />
         <ReadinessRow icon={Gauge} label={t("opsOverview.showroomDrafts")} value={showrooms.draft} href="/admin/showrooms?status=DRAFT" onNavigate={onNavigate} />
         <ReadinessRow icon={Clock3} label={t("opsOverview.unlistedShowrooms")} value={showrooms.unlisted} href="/admin/showrooms?status=UNLISTED" onNavigate={onNavigate} />
       </div>
-      <div className="admin-ops-readiness-footer">
-        <span>{t("opsOverview.productIssues", { count: productIssues.length })}</span>
-        <span>{t("opsOverview.showroomIssues", { count: showroomIssues.length })}</span>
-      </div>
     </section>
   );
 }
 
-function RecentActivity({ events, onNavigate }) {
+function RecentActivity({ events, digest, onNavigate }) {
   const { t } = useTranslation("admin");
   return (
-    <section className="admin-card admin-ops-panel">
+    <section className="admin-card admin-ops-panel admin-ops-panel--activity">
       <div className="admin-card-header">
         <div>
           <h2>{t("opsOverview.recentActivityHeading")}</h2>
-          <p>{t("opsOverview.recentActivityTagline")}</p>
+          <p>{t("opsOverview.loadedActivityWindow", { count: digest.total })}</p>
         </div>
         <button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => onNavigate("/admin/audit-events")}>
           {t("opsOverview.auditLogButton")}
         </button>
+      </div>
+      <div className="admin-ops-activity-summary">
+        <ActivitySummaryStat label={t("opsOverview.activitySuccesses")} value={digest.successes} tone="success" />
+        <ActivitySummaryStat label={t("opsOverview.activityFailures")} value={digest.failures} tone="failure" />
+        <ActivitySummaryStat label={t("opsOverview.activityActors")} value={digest.uniqueActors} />
       </div>
       {events.length === 0 ? (
         <div className="admin-ops-empty">
@@ -400,8 +436,27 @@ function RecentActivity({ events, onNavigate }) {
   );
 }
 
+function ActivitySummaryStat({ label, value, tone }) {
+  return <div className={`admin-ops-activity-stat${tone ? ` admin-ops-activity-stat--${tone}` : ""}`}><span>{label}</span><strong>{value}</strong></div>;
+}
+
+function LibraryPanel({ overview, onNavigate }) {
+  const { t } = useTranslation("admin");
+  const { assetKinds } = overview.summary;
+  const kinds = [{ key: "MODEL", value: assetKinds.model }, { key: "HDR", value: assetKinds.hdr }, { key: "IMAGE", value: assetKinds.image }];
+  return <>
+    <section className="admin-card admin-ops-panel admin-ops-library-summary">
+      <div className="admin-card-header"><div><h2>{t("opsOverview.libraryCompositionHeading")}</h2><p>{t("opsOverview.libraryCompositionTagline")}</p></div><button type="button" className="admin-assets-button admin-assets-button--ghost" onClick={() => onNavigate("/admin/assets")}>{t("opsOverview.viewAssets")}</button></div>
+      <div className="admin-ops-library-kinds">{kinds.map(({ key, value }) => <div key={key}><span>{t(`opsOverview.assetKind.${key}`)}</span><strong>{value}</strong></div>)}</div>
+    </section>
+    <VisualAssetsPanel assets={overview.visualAssets} onNavigate={onNavigate} />
+  </>;
+}
+
 function ActivityRow({ event, onNavigate }) {
   const { t } = useTranslation("admin");
+  const actionCode = event.action ?? t("opsOverview.fallbackAction");
+  const actionLabel = formatOpsAuditAction(t, event.action) ?? actionCode;
   return (
     <button
       type="button"
@@ -410,7 +465,7 @@ function ActivityRow({ event, onNavigate }) {
     >
       <span className={`admin-ops-activity__dot${event.success === false ? " admin-ops-activity__dot--failed" : ""}`} />
       <span>
-        <strong>{event.action ?? t("opsOverview.fallbackAction")}</strong>
+        <strong title={actionCode}>{actionLabel}</strong>
         <small>{event.actor ?? t("opsOverview.fallbackActor")} - {formatRelativeTime(t, event.timestamp ?? event.createdAt)}</small>
       </span>
       <StatusBadge status={event.success === false ? "FAILURE" : "SUCCESS"} />
@@ -419,27 +474,14 @@ function ActivityRow({ event, onNavigate }) {
 }
 
 function SeverityPill({ severity }) {
+  const { t } = useTranslation("admin");
   const icon = severity === "critical" ? ShieldAlert : severity === "warning" ? AlertTriangle : Activity;
   const Icon = icon;
   return (
     <span className={`admin-ops-severity admin-ops-severity--${severity}`}>
       <Icon size={12} />
-      {severity}
+      {t(`opsOverview.severity.${severity}`)}
     </span>
-  );
-}
-
-function HealthButton({ labelKey, value, status, href, onNavigate }) {
-  const { t } = useTranslation("admin");
-  const label = ["READY", "PENDING"].includes(labelKey)
-    ? t(`status.${labelKey}`, { ns: "common" })
-    : t(`products.modelState.${labelKey}`);
-  return (
-    <button type="button" className="admin-ops-health" onClick={() => onNavigate(href)}>
-      <StatusBadge status={status} />
-      <strong>{value}</strong>
-      <span>{label}</span>
-    </button>
   );
 }
 
@@ -472,7 +514,7 @@ function OpsOverviewSkeleton() {
   );
 }
 
-async function fetchOpsOverviewSources(adminApiKey) {
+async function fetchOpsOverviewSources(adminApiKey, { canReadAudit }) {
   const [
     productsResult,
     productTotalsResult,
@@ -487,10 +529,10 @@ async function fetchOpsOverviewSources(adminApiKey) {
     loadProductStatusCounts(adminApiKey),
     loadAdminShowrooms(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
     loadShowroomStatusCounts(adminApiKey),
-    loadAdminAssets(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }),
+    loadAdminAssetsPage(adminApiKey, { limit: PAGE_LIMIT, offset: 0 }).then((page) => page.data),
     loadAssetStatusCounts(adminApiKey),
     loadAssetTriage(adminApiKey),
-    loadAuditEvents(adminApiKey, { limit: 20, offset: 0 }),
+    canReadAudit ? loadAuditEvents(adminApiKey, { limit: 100, offset: 0 }) : Promise.resolve({ items: [] }),
   ]);
 
   return {

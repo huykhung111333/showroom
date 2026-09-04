@@ -1,4 +1,6 @@
 import { Fragment } from "react";
+import { ExternalLink } from "lucide-react";
+import { getReleaseNoteChangeType } from "./releaseNoteDocument.js";
 
 export function ReleaseNoteDocument({ document, images = [] }) {
   const imageUrlById = new Map(images.map((image) => [image.id, image.url]));
@@ -33,10 +35,11 @@ function ReleaseNode({ node, imageUrlById }) {
 
 function MarkedText({ node }) {
   let value = node.text ?? "";
+  const changeType = getReleaseNoteChangeType(node.text);
   for (const mark of node.marks ?? []) {
-    if (mark.type === "bold") value = <strong>{value}</strong>;
+    if (mark.type === "bold") value = <strong className={changeType ? `release-note-document__change-label release-note-document__change-label--${changeType}` : undefined}>{value}</strong>;
     if (mark.type === "italic") value = <em>{value}</em>;
-    if (mark.type === "link" && isSafeHttpUrl(mark.attrs?.href)) value = <a href={mark.attrs.href} target="_blank" rel="noreferrer">{value}</a>;
+    if (mark.type === "link" && isSafeHttpUrl(mark.attrs?.href)) value = <a href={mark.attrs.href} target="_blank" rel="noreferrer">{value}<ExternalLink aria-hidden="true" /></a>;
   }
   return <Fragment>{value}</Fragment>;
 }
