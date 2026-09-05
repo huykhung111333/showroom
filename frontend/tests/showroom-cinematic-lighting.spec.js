@@ -42,11 +42,19 @@ test("window daylight and point lights persist through the editor, public API, a
 
     // Both the preset and the local-light mutation must participate in the
     // editor's normal reversible command history.
-    await page.getByRole("button", { name: "Undo" }).click();
+    const undo = page.getByRole("button", { name: "Undo" });
+    const redo = page.getByRole("button", { name: "Redo" });
+    await undo.click();
     await expect(page.getByText("0/8", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Undo" }).click();
-    await page.getByRole("button", { name: "Redo" }).click();
-    await page.getByRole("button", { name: "Redo" }).click();
+    await undo.click();
+    await expect(page.getByText("No room lights yet.", { exact: true })).toBeVisible();
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect(
+      page.locator(".v2-lighting-room-lights__header").getByText("1 ceiling · 0 local", { exact: true }),
+    ).toBeVisible();
+    await expect(redo).toBeEnabled();
+    await redo.click();
     // Redo remounts the room-light controls collapsed. Its summary remains
     // visible while the per-list 1/8 count is intentionally hidden.
     await expect(

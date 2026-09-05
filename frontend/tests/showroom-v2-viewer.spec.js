@@ -390,7 +390,7 @@ test("viewer remains usable across target viewports and has no WCAG A/AA violati
 });
 
 test("product list opens an accessible deep-linked modal and Escape or Back closes it", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`/showrooms/${showroomId}/enter`);
 
@@ -402,7 +402,10 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
   await expect(productList).toBeVisible();
   await productList.getByRole("button", { name: /^Mở /i }).click();
 
-  await expect(page.locator(".public-product-viewer--showroom-modal")).toBeVisible({ timeout: 30_000 });
+  // The production build intentionally validates the modal's model lifecycle
+  // on SwiftShader too. A cold software renderer can need longer than the
+  // ordinary UI expectation while the fetched product scene is prepared.
+  await expect(page.locator(".public-product-viewer--showroom-modal")).toBeVisible({ timeout: 60_000 });
   await expect.poll(async () => {
     const contentBox = await page.locator(".v2-modal-content").boundingBox();
     const controlsBox = await page.locator(".pv-left-panel").boundingBox();

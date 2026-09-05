@@ -143,21 +143,25 @@ jobs:
             renderer: swiftshader
             showroom_quality_tier: constrained
             production_server: "true"
+            adaptive_showroom_quality: ""
             files: tests/showroom-v2-editor.spec.js
           - name: showroom-editor-ux
             renderer: swiftshader
             showroom_quality_tier: constrained
             production_server: "true"
+            adaptive_showroom_quality: ""
             files: tests/showroom-editor-ux.spec.js
           - name: showroom-v2-viewer
             renderer: swiftshader
             showroom_quality_tier: constrained
             production_server: "true"
+            adaptive_showroom_quality: "true"
             files: tests/showroom-v2-viewer.spec.js
           - name: showroom-cinematic-lighting
             renderer: swiftshader
             showroom_quality_tier: constrained
             production_server: "true"
+            adaptive_showroom_quality: ""
             files: tests/showroom-cinematic-lighting.spec.js
 
     name: e2e (${{ matrix.suite.name }})
@@ -185,6 +189,7 @@ jobs:
       E2E_CHROMIUM_RENDERER: ${{ matrix.suite.renderer }}
       VITE_E2E_SHOWROOM_QUALITY_TIER: ${{ matrix.suite.showroom_quality_tier }}
       E2E_PRODUCTION_SERVER: ${{ matrix.suite.production_server }}
+      VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: ${{ matrix.suite.adaptive_showroom_quality }}
 
     steps:
       - name: Checkout
