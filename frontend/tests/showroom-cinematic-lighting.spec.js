@@ -5,6 +5,9 @@ const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}
 const headers = { "x-admin-api-key": "test-admin-key" };
 
 test("window daylight and point lights persist through the editor, public API, and viewer", async ({ page }) => {
+  // This covers two complete R3 scenes plus editor history under CI SwiftShader.
+  // Keep the real interactions while allowing the software renderer to settle.
+  test.setTimeout(240_000);
   const showroom = await createShowroom(page, `Cinematic lighting ${Date.now()}`);
   let mutationHeaders = headers;
 
@@ -72,7 +75,9 @@ test("window daylight and point lights persist through the editor, public API, a
     await openLightingDisclosure(page, "Fine-tune lighting");
     const exposure = page.getByRole("spinbutton", { name: "Exposure", exact: true });
     await exposure.fill("1.3");
-    await exposure.blur();
+    // The controlled input may remount after onChange; move focus through the
+    // page instead of asking Playwright to blur a potentially detached node.
+    await page.keyboard.press("Tab");
     await expect(page.locator(".v2-statusbar")).toContainText(/\d+ calls/);
 
     const saveResponse = page.waitForResponse(

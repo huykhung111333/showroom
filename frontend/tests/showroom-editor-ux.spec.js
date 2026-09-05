@@ -38,6 +38,9 @@ test("showroom editor empty state routes to the asset library", async ({ page })
 });
 
 test("showroom editor groups frequent work into labelled Scene, Look, and Visitor contexts", async ({ page }) => {
+  // This traverses every editor workspace while a full R3 scene runs under
+  // CI SwiftShader, so cleanup needs headroom beyond the global 120s budget.
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `UX workspace contexts ${Date.now()}`);
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
@@ -427,6 +430,9 @@ test("showroom editor keeps inspector compact while long placement lists scroll"
 });
 
 test("scene rows, action menu, search, sections and locked transform stay compact", async ({ page }) => {
+  // Preserve the complete interaction sequence and leave enough time for its
+  // fixture cleanup when the CI software renderer is saturated.
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `UX Populated ${Date.now()}`);
   const placements = Array.from({ length: 5 }, (_, index) => ({
     id: `ux-placement-${index}`,

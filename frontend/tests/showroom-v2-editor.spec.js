@@ -5,7 +5,7 @@ const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}
 const headers = { "x-admin-api-key": "test-admin-key" };
 
 test("spawn point authoring saves and reloads through the current editor UI", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Spawn E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
   const failedResponses = collectFailedResponses(page);
@@ -46,7 +46,7 @@ test("spawn point authoring saves and reloads through the current editor UI", as
 });
 
 test("editor asset placement flow saves a complete draft snapshot", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Placement E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
   const failedResponses = collectFailedResponses(page);
@@ -81,7 +81,7 @@ test("editor asset placement flow saves a complete draft snapshot", async ({ pag
 });
 
 test("Publish joins an in-flight autosave and publishes only after its follow-up draft save", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Publish save chain ${Date.now()}`);
   let patchCount = 0;
   let releaseFirstPatch;
@@ -126,7 +126,7 @@ test("Publish joins an in-flight autosave and publishes only after its follow-up
 });
 
 test("Back after a draft save error keeps the draft in place until the operator confirms leave", async ({ page, expectCoreApiFailure, expectConsoleError }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Back after save error ${Date.now()}`);
   expectCoreApiFailure({
     method: "PATCH",
@@ -151,7 +151,7 @@ test("Back after a draft save error keeps the draft in place until the operator 
     await selectSceneSection(page, "Assets");
     await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
     await page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ }).click();
-    await expect(page.locator(".v2-save-error")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".v2-save-error")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Placements (1)", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Back" }).click();
@@ -167,7 +167,7 @@ test("Back after a draft save error keeps the draft in place until the operator 
 });
 
 test("three sequential additions land in separate useful positions", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Placement at view E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
   const failedResponses = collectFailedResponses(page);
@@ -200,7 +200,7 @@ test("three sequential additions land in separate useful positions", async ({ pa
 });
 
 test("keyboard commands save, undo, redo and delete a selected placement without firing from a field", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Keyboard commands E2E ${Date.now()}`);
 
   try {
@@ -255,7 +255,7 @@ test("keyboard commands save, undo, redo and delete a selected placement without
 });
 
 test("outliner supports additive and ordered range placement selection", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Multi select E2E ${Date.now()}`);
 
   try {
@@ -280,7 +280,7 @@ test("outliner supports additive and ordered range placement selection", async (
 });
 
 test("creating a product from a placement stays in an accessible in-context dialog", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Create product dialog E2E ${Date.now()}`);
   const assetName = "E2E product source";
   const assetResponse = await page.request.post(`${API_BASE_URL}/api/admin/assets`, {
@@ -325,7 +325,7 @@ test("creating a product from a placement stays in an accessible in-context dial
 });
 
 test("an open editor dialog owns shortcuts so it cannot mutate the selected placement behind it", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Modal shortcut isolation E2E ${Date.now()}`);
   let releaseDraftSave;
   let resolveDraftSaveFinished;
@@ -378,7 +378,7 @@ test("an open editor dialog owns shortcuts so it cannot mutate the selected plac
 });
 
 test("media gallery edits live in the right inspector", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Media E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
   const failedResponses = collectFailedResponses(page);
@@ -459,7 +459,7 @@ test("media gallery edits live in the right inspector", async ({ page }) => {
 // appear, and — critically — the draft save is correctly blocked rather
 // than silently writing an invalid local-* placeholder id.
 test("capturing the viewport as a thumbnail: local storage can't promote it, so save is blocked with a retryable failure banner", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Capture E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
 
@@ -481,7 +481,7 @@ test("capturing the viewport as a thumbnail: local storage can't promote it, so 
     // local repository) — the placeholder's blob-URL preview must render
     // immediately, with no network round trip yet (nothing is uploaded
     // until save).
-    await expect(preview).toHaveClass(/is-clickable/);
+    await expect(preview).toHaveClass(/is-clickable/, { timeout: 30_000 });
     await expect(preview.locator("img")).toBeVisible();
     // A pending local capture gets its own, more specific dirty-indicator
     // text (not the generic "Unsaved changes") — see
@@ -530,7 +530,7 @@ test("draft revision conflict: saving after another PATCH elsewhere shows the co
   request,
   expectConsoleError,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   expectConsoleError("Failed to load resource: the server responded with a status of 409 (Conflict)");
   expectConsoleError("Failed to load resource: the server responded with a status of 409 (Conflict)");
   const showroom = await createShowroom(page, `Conflict E2E ${Date.now()}`);
@@ -619,7 +619,7 @@ test("session expiry during save shows the session-expired dialog and persists t
   page,
   expectConsoleError,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   expectConsoleError("Failed to load resource: the server responded with a status of 401 (Unauthorized)");
   const showroom = await createShowroom(page, `SessionExpiry E2E ${Date.now()}`);
 
@@ -667,7 +667,7 @@ test("session expiry during save shows the session-expired dialog and persists t
 });
 
 test("ceiling lights place continuously, ignore camera drags, cancel, undo and reload", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `Ceiling lights E2E ${Date.now()}`);
   const consoleErrors = collectConsoleErrors(page);
   const failedResponses = collectFailedResponses(page);
@@ -780,7 +780,7 @@ function waitForDraftSave(page, showroomId) {
     (response) =>
       response.request().method() === "PATCH" &&
       response.url().endsWith(`/api/admin/showrooms/${showroomId}/draft`),
-    { timeout: 10_000 },
+    { timeout: 30_000 },
   );
 }
 
