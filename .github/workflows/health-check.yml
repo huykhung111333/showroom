@@ -1,50 +1,51 @@
 name: Production Health Check
 
-# Scheduled daily ping + manual trigger.
-# Uses only public endpoints — no secrets required for basic health.
-# For a full read-only smoke test (asset Range reads, admin checks), use smoke-prod.yml.
-
 on:
   schedule:
-    - cron: '0 6 * * *'   # 06:00 UTC daily
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-health
+  cancel-in-progress: false
 
 jobs:
   health:
-    name: Health ping
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
     steps:
-      - name: Check backend health
+      - name: Probe production
+        id: probe
+        shell: bash
         run: |
-          RESPONSE=$(curl -sf --retry 3 --retry-all-errors --retry-delay 5 --max-time 45 \
-            https://vuherastudio.cloud/api/health)
-          echo "$RESPONSE" | python3 -c "
-          import sys, json
-          data = json.load(sys.stdin)
-          if not data.get('success'):
-              print('Backend unhealthy:', json.dumps(data.get('checks', {}), indent=2))
-              sys.exit(1)
-          checks = data.get('checks', {})
-          print(f'  api:      {checks.get(\"api\", {}).get(\"status\", \"?\")}')
-          print(f'  database: {checks.get(\"database\", {}).get(\"status\", \"?\")}')
-          print(f'  storage:  {checks.get(\"storage\", {}).get(\"status\", \"?\")} ({checks.get(\"storage\", {}).get(\"provider\", \"?\")})')
-          print(f'  total_ms: {data.get(\"responseTimeMs\", \"?\")}')
-          print('Backend: OK')
-          "
-
-      - name: Check Worker health
-        run: |
-          STATUS=$(curl -sf --retry 3 --retry-all-errors --retry-delay 3 --max-time 20 \
+          set -euo pipefail
+          for url in \
+            https://vuherastudio.cloud/api/live \
+            https://vuherastudio.cloud/api/ready \
             https://showroom-production-assets.huykhug98.workers.dev/healthz \
-            | python3 -c "import sys,json; d=json.load(sys.stdin); print('ok' if d.get('success') else 'fail')")
-          echo "Worker: $STATUS"
-          [ "$STATUS" = "ok" ] || exit 1
-
-      - name: Check frontend loads
+            https://vuherastudio.cloud/; do
+            curl --fail --silent --show-error --output /dev/null \
+              --retry 3 --retry-all-errors --retry-delay 5 \
+              --connect-timeout 5 --max-time 15 \
+              --write-out 'HTTP %{http_code}; elapsed %{time_total}s\n' "$url"
+          done
+      - name: Notify incident owner through GitHub
+        if: failure() && steps.probe.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
         run: |
-          STATUS=$(curl -o /dev/null -s -w "%{http_code}" --retry 3 --retry-all-errors --retry-delay 3 --max-time 20 \
-            https://vuherastudio.cloud/)
-          echo "Frontend: HTTP $STATUS"
-          [ "$STATUS" = "200" ] || exit 1
+          set -euo pipefail
+          title='Production uptime incident'
+          issue=$(gh issue list --state open --search "$title in:title" --json title,number \
+            --jq '.[] | select(.title == "Production uptime incident") | .number' | head -1)
+          if [ -z "$issue" ]; then
+            printf '@huykhung111333 Production probes failed after three retries. Investigate live/ready, Worker and origin health.\n\nEvidence: %s\n' "$RUN_URL" > "$RUNNER_TEMP/incident.md"
+            gh issue create --title "$title" --assignee huykhung111333 --body-file "$RUNNER_TEMP/incident.md"
+          fi
