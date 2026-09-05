@@ -104,7 +104,9 @@ Implemented and covered in the current checkout:
   expiry plus five minutes of grace. Provider capability expiry is persisted at
   signing completion. Processing uses a fenced claim; abandoned final cleanup
   requires the stored SHA-256 and a fresh no-profile-reference check.
-  The R2 adapter remains delete-disabled because provider DeleteObject has no
+  Staging uses its own private R2 bucket and least-privilege credential; direct
+  avatar upload and signed-read behavior have been verified there. The R2
+  adapter remains delete-disabled because provider DeleteObject has no
   conditional generation contract; queued cleanup is evidence for the future
   controlled freeze executor, not permission for HEAD/GET-to-delete.
   Seven feature flags default to false, so code presence does not expose these
@@ -186,7 +188,9 @@ Implemented and covered in the current checkout:
   without shadow maps and auto-frames those models instead of reusing the
   visitor camera, so a dense or off-camera scene cannot monopolize or blank the
   single headless card renderer. Its optional Compose worker profile and backfill
-  command require the explicit rollout sequence in OPERATIONS.
+  command require the explicit rollout sequence in OPERATIONS. The isolated VPS
+  staging stack completed a one-item cover backfill on 2026-09-05 and generated
+  a 1280×720 WebP with an audit event; production remains explicitly disabled.
 - Vietnamese and English frontend UI. Operator-authored content is stored and
   displayed unchanged.
 

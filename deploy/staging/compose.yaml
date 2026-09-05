@@ -1,0 +1,86 @@
+name: vuhera-staging
+
+x-runtime: &runtime
+  env_file: /opt/vuhera-staging/shared/.env.staging
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  init: true
+  read_only: true
+  networks: [staging]
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    env_file: /opt/vuhera-staging/shared/.env.staging
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [staging]
+    mem_limit: 512m
+    cpus: 0.35
+    shm_size: 64m
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    <<: *runtime
+    image: vuhera-migrate:${STAGING_IMAGE_TAG:?Explicit verified image tag required}
+    command: [npm, run, prisma:migrate:deploy]
+    restart: "no"
+    read_only: false
+    mem_limit: 512m
+    cpus: 0.35
+    profiles: [tools]
+
+  api:
+    <<: *runtime
+    image: vuhera-api:${STAGING_IMAGE_TAG:?Explicit verified image tag required}
+    ports: ["127.0.0.1:4100:4000"]
+    volumes: [local_assets:/app/storage, local_private_assets:/app/storage-private]
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    mem_limit: 768m
+    cpus: 0.35
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  cover-worker:
+    <<: *runtime
+    image: ${STAGING_PREVIEW_IMAGE:?Explicit verified preview-worker image required}
+    command: [node, scripts/showroomPreviewWorker.js]
+    volumes: [local_assets:/app/storage, local_private_assets:/app/storage-private]
+    tmpfs: ["/tmp:size=768m,mode=1777"]
+    shm_size: 512m
+    mem_limit: 1536m
+    cpus: 0.5
+    profiles: [cover]
+
+  derivative-worker:
+    <<: *runtime
+    image: ${STAGING_PREVIEW_IMAGE:?Explicit verified preview-worker image required}
+    command: [node, scripts/assetDerivativeWorker.js]
+    volumes: [local_assets:/app/storage, local_private_assets:/app/storage-private]
+    tmpfs: ["/tmp:size=768m,mode=1777"]
+    mem_limit: 1536m
+    cpus: 0.5
+    profiles: [derivatives]
+
+networks:
+  staging:
+    name: vuhera_staging
+
+volumes:
+  postgres_data:
+    name: vuhera_staging_postgres_data
+  local_assets:
+    name: vuhera_staging_local_assets
+  local_private_assets:
+    name: vuhera_staging_local_private_assets
