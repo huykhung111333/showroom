@@ -4,19 +4,6 @@ import process from "node:process";
 const baseUrl = required("BACKEND_URL").replace(/\/+$/, "");
 const capabilitiesOnly = process.argv.includes("--capabilities-only");
 
-const capabilities = await publicRequest("/api/account/capabilities");
-assertCapabilities(capabilities);
-console.log("account smoke: capabilities OK");
-
-if (capabilitiesOnly) {
-  console.log("account smoke: credentialed checks explicitly skipped");
-  process.exit(0);
-}
-
-await smokeCustomer(capabilities);
-await smokeStaff(capabilities);
-console.log("account smoke: CUSTOMER and STAFF cookie/CSRF checks OK");
-
 async function smokeCustomer(flags) {
   const jar = new CookieJar();
   const login = await request(jar, "/api/account/auth/login", {
@@ -25,14 +12,14 @@ async function smokeCustomer(flags) {
     expected: 200,
   });
   assertAccountType(login, "CUSTOMER");
-  await request(jar, "/api/account/auth/me");
+  const me = await request(jar, "/api/account/auth/me");
   if (flags.accountProfileEnabled) {
     await request(jar, "/api/profile");
     await request(jar, "/api/profile/sessions?limit=1&offset=0");
   }
   if (flags.accountLibraryEnabled) await request(jar, "/api/account/favorites?limit=1&offset=0");
   if (flags.accountHistoryEnabled) await request(jar, "/api/account/recently-viewed?limit=1&offset=0");
-  await request(jar, "/api/account/auth/logout", { method: "POST", csrf: login.csrfToken, expected: 204 });
+  await request(jar, "/api/account/auth/logout", { method: "POST", csrf: me.csrfToken, expected: 204 });
   console.log("account smoke: CUSTOMER ownership routes OK");
 }
 
@@ -40,17 +27,17 @@ async function smokeStaff(flags) {
   const jar = new CookieJar();
   const login = await request(jar, "/api/admin/auth/login", {
     method: "POST",
-    json: { username: requiredAny(["STAFF_USERNAME", "ADMIN_USERNAME"]), password: requiredAny(["STAFF_PASSWORD", "ADMIN_PASSWORD"]), rememberMe: false },
+    json: { emailOrUsername: requiredAny(["STAFF_USERNAME", "ADMIN_USERNAME"]), password: requiredAny(["STAFF_PASSWORD", "ADMIN_PASSWORD"]), rememberMe: false },
     expected: 200,
   });
   assertAccountType(login, "STAFF");
-  await request(jar, "/api/admin/auth/me");
+  const me = await request(jar, "/api/admin/auth/me");
   if (flags.accountProfileEnabled) {
-    await request(jar, "/api/profile");
-    await request(jar, "/api/profile/sessions?limit=1&offset=0");
+    await request(jar, "/api/profile", { expected: 403 });
+    await request(jar, "/api/profile/sessions?limit=1&offset=0", { expected: 403 });
   }
-  await request(jar, "/api/admin/auth/logout", { method: "POST", csrf: login.csrfToken, expected: 200 });
-  console.log("account smoke: STAFF profile routes OK");
+  await request(jar, "/api/admin/auth/logout", { method: "POST", csrf: me.csrfToken, expected: 200 });
+  console.log("account smoke: STAFF is isolated from CUSTOMER profile routes");
 }
 
 async function publicRequest(path) {
@@ -103,7 +90,15 @@ class CookieJar {
 }
 
 function assertCapabilities(value) {
-  const keys = ["customerRegistrationEnabled", "accountProfileEnabled", "profileAvatarEnabled", "accountLibraryEnabled", "accountHistoryEnabled"];
+  const keys = [
+    "customerRegistrationEnabled",
+    "customerGoogleAuthEnabled",
+    "customerCommunityEnabled",
+    "accountProfileEnabled",
+    "profileAvatarEnabled",
+    "accountLibraryEnabled",
+    "accountHistoryEnabled",
+  ];
   if (!value || Object.keys(value).sort().join(",") !== [...keys].sort().join(",") || keys.some((key) => typeof value[key] !== "boolean")) {
     throw new Error("capabilities response does not match the locked boolean contract");
   }
@@ -128,3 +123,23 @@ function requiredAny(names) {
   }
   throw new Error(`${names.join(" or ")} is required`);
 }
+
+async function main() {
+  const capabilities = await publicRequest("/api/account/capabilities");
+  assertCapabilities(capabilities);
+  console.log("account smoke: capabilities OK");
+
+  if (capabilitiesOnly) {
+    console.log("account smoke: credentialed checks explicitly skipped");
+    return;
+  }
+
+  await smokeCustomer(capabilities);
+  await smokeStaff(capabilities);
+  console.log("account smoke: CUSTOMER and STAFF cookie/CSRF checks OK");
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
