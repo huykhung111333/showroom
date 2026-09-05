@@ -615,7 +615,10 @@ environment file or repository. These targets require 30 days of production
 observation before compliance is claimed. A manual dispatch with
 `simulate_failure=true` appends a reserved `.invalid` URL, creates a separate
 `[test] Production uptime incident`, and does not contact a failed production
-service. Close that test issue only after recording the workflow evidence.
+service. Close that test issue only after recording the workflow evidence. On
+2026-09-05 the healthy dispatch passed, and the controlled dispatch created and
+assigned test issue `#33`; it was then closed with an audit comment. The monitor
+is operational, but it does not establish the 30-day availability SLO yet.
 
 ## Error monitoring (OPS-002/O3) — production verified 2026-09-05
 

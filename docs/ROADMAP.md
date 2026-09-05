@@ -8,14 +8,15 @@ the current contract is in `PROJECT.md`.
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
   local checkout.
-- GitHub Actions monitor configuration is merged on `main`: it probes the
-  public VPS live/ready, Worker and frontend endpoints every 15 minutes, with
-  three retries and a deduplicated incident issue assigned to the owner.
-  A manual dispatch on 2026-09-05 was rejected before job startup because the
-  GitHub account reported failed recent payment or a spending-limit condition.
-  Do not claim monitoring is operational until the account condition is
-  resolved and a dispatch passes. Cloudflare Full (strict) and Always Use HTTPS
-  are verified.
+- GitHub Actions monitor is operational on the dedicated non-root VPS
+  `uptime-monitor` runner: it probes public live/ready, Worker and frontend
+  endpoints every 15 minutes with three retries and a deduplicated owner-assigned
+  issue. A healthy manual dispatch passed on 2026-09-05; a controlled `.invalid`
+  dispatch created, assigned, and then audit-closed a separate test incident.
+  The private repository had exhausted its 2,000 GitHub Free hosted-runner
+  minutes, so this monitor consumes no hosted-runner quota. Cloudflare Full
+  (strict) and Always Use HTTPS are verified; retain 30 days before asserting
+  uptime compliance.
 - The isolated VPS staging stack passed the all-false Customer capability and
   STAFF/CUSTOMER cookie/CSRF smoke. Its dedicated least-privilege R2 credential
   passed direct private-avatar upload and signed-read verification. Keep all
