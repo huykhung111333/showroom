@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect Showroom preview evidence every fifteen minutes
+
+[Timer]
+OnCalendar=*-*-* *:08,23,38,53:00
+Persistent=true
+RandomizedDelaySec=20
+Unit=vuhera-preview-evidence.service
+
+[Install]
+WantedBy=timers.target

@@ -137,11 +137,18 @@ authored Release Notes feature on 2026-08-29. It applied additive migration
 also loaded without browser console errors and requested the release-notes feed.
 
 `vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
-locally. `verify-backup-restore.sh` verifies the latest checksum and restores it
-into an isolated temporary database before dropping only that temporary
-database. `vuhera-docker-maintenance.timer` prunes unused images/build cache
-older than 14 days weekly and never prunes volumes. Local backup is not disaster
-recovery; R2/off-host replication remains required.
+locally. It runs as root solely because the production environment file is
+root-owned `0600`; this avoids widening its access to the deploy account.
+`verify-backup-restore.sh` verifies the latest checksum and restores it into an
+isolated temporary database before dropping only that temporary database.
+`upload-offsite-backup.sh` encrypts the checksummed dump using the root-only
+recovery key's recipient certificate before uploading to the private R2 backup
+bucket. It retains 14 daily archives and eight Sunday ISO-week copies, writing a
+remote retention manifest before it deletes only candidates named in that
+manifest. `verify-offsite-backup-restore.sh` decrypts a downloaded encrypted
+archive and restores it into a disposable database. `vuhera-docker-maintenance.timer`
+prunes unused images/build cache older than 14 days weekly and never prunes
+volumes.
 
 ### VPS outbound-network recovery
 

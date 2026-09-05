@@ -6,8 +6,12 @@ ConditionPathExists=/opt/vuhera/current/deploy/production/backup-db.sh
 
 [Service]
 Type=oneshot
-User=deploy
-Group=deploy
+# The production environment file is root-owned (0600).  Run the timer with
+# the same least-privileged filesystem access needed to read it, rather than
+# widening the secret file's permissions to the deploy account.
+User=root
+Group=root
 UMask=0077
 ExecStart=/opt/vuhera/current/deploy/production/backup-db.sh
 ExecStartPost=/opt/vuhera/current/deploy/production/prune-backups.sh
+ExecStartPost=/opt/vuhera/current/deploy/production/upload-offsite-backup.sh
