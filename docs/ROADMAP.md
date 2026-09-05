@@ -16,24 +16,28 @@ the current contract is in `PROJECT.md`.
   Do not claim monitoring is operational until the account condition is
   resolved and a dispatch passes. Cloudflare Full (strict) and Always Use HTTPS
   are verified.
-- Run User Profile integration and staging smoke with all five flags explicitly
-  false, then enable registration, profile, avatar, library, and history in
-  dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER
-  cookie/CSRF isolation before human rollout approval.
+- The isolated VPS staging stack passed the all-false Customer capability and
+  STAFF/CUSTOMER cookie/CSRF smoke. Its dedicated least-privilege R2 credential
+  passed direct private-avatar upload and signed-read verification. Keep all
+  Customer rollout flags false until the separately reviewed rollout order.
 - The production Sentry controlled event reached the project, triggered its
   Email rule, and the mailbox owner confirmed the received “New issue” email.
   The alert destination is routed to `huykhugclone98@gmail.com`. Retain 30 days
   of SLO, queue/audit and uptime evidence before claiming compliance.
+- Private off-host backup uses a root-only RSA recipient certificate and a
+  private R2 bucket. An encrypted R2 download, decrypt and disposable
+  PostgreSQL restore drill passed. Daily retention keeps 14 archives and Sunday
+  duplication retains eight ISO weeks; a remote retention manifest is written
+  before any named encrypted candidate is deleted.
 - Retain V2/V3 rollout evidence: the 2026-08-28 production canary applied the
   pg-boss, composition and heartbeat migrations, verified queue setup, worker
   heartbeat and V3 audit, and retired the V1/GitHub cron. Review bounded
   backfill and 30-day queue/audit evidence before declaring P95 <2 minutes.
-- Run the separate Showroom-cover-preview rollout: apply the additive
-  `ShowroomPreviewJob` migration, keep `SHOWROOM_PREVIEW_ENABLED=false` through
-  local/staging smoke, inspect the dry-run candidate list, then start one
-  `showroom-previews` worker and submit a bounded backfill. Verify manual and
-  gallery precedence, stale-generation fencing, queue/DLQ counts and rendered
-  card quality before enabling any production exposure.
+- The cover-preview staging dry run and one-item backfill produced a 1280x720
+  WebP and an audit event. The failed pre-fix job remains in the staging DLQ as
+  diagnostic evidence. Keep `SHOWROOM_PREVIEW_ENABLED=false` in production;
+  manual/gallery precedence, stale-generation fencing and production exposure
+  require a separate reviewed rollout.
 - Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,
   issue least-privilege credentials, then prove presign freeze/drain,
   hold-preservation, late-PUT controls and quarantine restore. Cloudflare R2
@@ -42,12 +46,10 @@ the current contract is in `PROJECT.md`.
   Production cleanup remains blocked
   until the staging apply/rollback rehearsal, selective DB graph rollback, and
   external append-only approval/journal authority pass.
-- Provision the adaptive MODEL derivative worker in staging with concurrency 1,
-  its enable flag initially false, least-privilege R2 credentials and queue
-  monitoring. Reproduce the ROOM1 baseline on a physical mid-range Android,
-  run fixture/visual/browser gates, then perform a separately approved staging
-  backfill. Production canary, rollback drill and ROOM1 rollout remain blocked
-  until those measurements and explicit production authorization exist.
+- The staging derivative worker ran one GLB at concurrency one; BALANCED and
+  CONSTRAINED artifacts both reached READY with provenance and public read-back.
+  Android ROOM1 on a physical mid-range device and any production rollout remain
+  deferred until real-device evidence and explicit production authorization.
 
 ## P1 — Product and editor completion
 

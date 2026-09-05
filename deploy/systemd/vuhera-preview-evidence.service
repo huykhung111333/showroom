@@ -1,0 +1,17 @@
+[Unit]
+Description=Read-only Showroom preview queue and storage audit evidence
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/vuhera/ops-p0/collect-preview-evidence.sh
+TimeoutStartSec=150
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vuhera/evidence/preview-soak
