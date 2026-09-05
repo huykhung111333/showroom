@@ -327,16 +327,12 @@ PostgreSQL client tools on the host.
 7. Roll out account flags one dependency layer at a time and retain a rollback
    window. Disabling flags hides traffic without deleting additive account data.
 
-`render.yaml`'s `showroom-api` web service runs the read-only asset-cleanup
-migration preflight followed by `prisma migrate deploy` as a `preDeployCommand`
-— after build, before the new instance receives traffic
-(DEP-002). A failed migration fails the deploy and leaves the previous
-instance serving; `startCommand` (`node src/server.js`) intentionally does
-not also run migrations, so this pre-deploy step is production's only
-migration path. `backend/package.json`'s `start` script runs only
-`node src/server.js`; neither Render nor a manual `npm start` applies a
-migration. Every deployment must run `npm run prisma:migrate:deploy` as a
-separate pre-deploy step and verify it before the new process receives traffic.
+Production migrations run only through the VPS release procedure above.
+`render.yaml` is a legacy provider configuration; its pre-deploy migration
+hook is not the current production path. `backend/package.json`'s `start`
+script runs only `node src/server.js`. A manual `npm start` does not apply
+migrations. Every release must verify the separate migration step before
+the new process receives traffic.
 
 Production provider facts verified on 2026-08-12:
 

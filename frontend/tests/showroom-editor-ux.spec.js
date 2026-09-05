@@ -482,9 +482,21 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await page.getByRole("button", { name: "Collapse Showroom inspector" }).click();
     // Change away from the already-selected locked row before selecting it
     // again, so the collapsed-inspector activity signal has a real event.
+    // Record the 1.8s pulse in the DOM so a slow renderer round trip cannot
+    // miss the actual class transition before Playwright reads it back.
+    const collapsedInspector = page.locator(".v2-inspector.is-collapsed");
+    await collapsedInspector.evaluate((element) => {
+      const observer = new MutationObserver(() => {
+        if (element.classList.contains("has-activity")) {
+          element.setAttribute("data-e2e-activity-observed", "true");
+          observer.disconnect();
+        }
+      });
+      observer.observe(element, { attributes: true, attributeFilter: ["class"] });
+    });
     await page.locator(".v2-tree-row", { hasText: "Placement 2" }).locator(".v2-tree-select").click();
     await lockedRow.locator(".v2-tree-select").click();
-    await expect(page.locator(".v2-inspector.is-collapsed")).toHaveClass(/has-activity/);
+    await expect(collapsedInspector).toHaveAttribute("data-e2e-activity-observed", "true");
     await page.getByRole("button", { name: "Expand Showroom inspector" }).click();
 
     const identity = page.getByRole("button", { name: /Identity & role/ });

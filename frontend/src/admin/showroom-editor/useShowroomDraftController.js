@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getShowroomEditorData,
   patchShowroomDraft,
   publishShowroomEditor,
+  restoreShowroomDraftRevision,
   setShowroomStatus,
   submitShowroomReview,
   validateShowroomEditor,
@@ -10,6 +11,7 @@ import {
 import { hasPendingLocalCaptures } from "../../stores/mediaGallery.js";
 import { recoveryKey } from "../showroomEditorHelpers";
 import { useShowroomEditorStore } from "../../stores/useShowroomEditorStore";
+import { createSingleFlightSaveCoordinator } from "./draftSaveCoordinator.js";
 
 /**
  * X3 (MAINT-001): save/publish/review network orchestration extracted out of
@@ -68,6 +70,8 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
   const markSaved = useShowroomEditorStore((state) => state.markSaved);
   const setChecklist = useShowroomEditorStore((state) => state.setChecklist);
   const setAutosaveStatus = useShowroomEditorStore((state) => state.setAutosaveStatus);
+  const saveOnceRef = useRef(null);
+  const requestSaveRef = useRef(null);
 
   // Persist the in-memory draft before the session-expiry prompt so nothing is
   // lost when the operator re-authenticates.
@@ -92,13 +96,13 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
   // captured image only stays local for ~1.2s otherwise, which is too
   // short to matter for "try a few angles, keep one").
   async function saveDraft(showToast = true, { auto = false } = {}) {
-    if (!showroomStoreId) return false;
-    // Never let two PATCHes for this draft be in flight at once — an
-    // in-flight autosave (which may be about to send reverted capture
-    // fields) racing an explicit Save (sending the real, promoted fields)
-    // could otherwise land out of order and stomp the real value back to
-    // the reverted one.
-    if (useShowroomEditorStore.getState().autosaveStatus === "saving") return false;
+    const result = await requestSaveRef.current({ auto });
+    if (result.status === "saved" && showToast) toast?.(t("toasts.showroomSaved"));
+    return result;
+  }
+
+  async function saveOnce({ auto }) {
+    if (!showroomStoreId) return { status: "superseded" };
 
     const liveConfig = useShowroomEditorStore.getState().draftConfig;
     const pendingCapture = auto && hasPendingLocalCaptures(liveConfig);
@@ -117,12 +121,13 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
       // isn't a real READY asset, so local-* placeholders must be resolved
       // before this can proceed.
       const preflight = await resolvePendingLocalCaptures();
-      if (!preflight.ok) return false;
+      if (!preflight.ok) return { status: "error" };
       // Re-read after the preflight — it may have rewritten local-*
       // placeholder ids to real asset ids via resolveLocalCapture, and
       // `liveConfig` (read before the preflight ran) would now be stale.
       bodyConfig = useShowroomEditorStore.getState().draftConfig;
     }
+    if (useShowroomEditorStore.getState().showroomId !== showroomStoreId) return { status: "superseded" };
 
     // Capture the edit revision at dispatch so a stale response cannot clobber
     // edits made while this save is in flight (see store.markSaved).
@@ -135,21 +140,58 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
       // captured by an earlier render after a previous save has succeeded.
       const currentDraftVersion = useShowroomEditorStore.getState().draftVersion;
       const body = await patchShowroomDraft(showroomStoreId, bodyConfig, currentDraftVersion, adminApiKey);
+      if (useShowroomEditorStore.getState().showroomId !== showroomStoreId) return { status: "superseded" };
       markSaved(body, dispatchedRevision, { preserveDraftConfig: pendingCapture });
-      if (showToast) toast?.(t("toasts.showroomSaved"));
-      return true;
+      return { status: "saved", needsFollowUp: useShowroomEditorStore.getState().editRevision !== dispatchedRevision };
     } catch (error) {
+      if (useShowroomEditorStore.getState().showroomId !== showroomStoreId) return { status: "superseded" };
       if (error.status === 401) {
         handleSessionExpired();
-        return false;
+        return { status: "session_expired" };
       }
       if (error.status === 409) {
         setAutosaveStatus("conflict");
         setConflict(true);
-        return false;
+        return { status: "conflict" };
       }
       setAutosaveStatus("error");
       setSaveError(error);
+      return { status: "error" };
+    }
+  }
+
+  useEffect(() => { saveOnceRef.current = saveOnce; });
+  useEffect(() => {
+    requestSaveRef.current = createSingleFlightSaveCoordinator({
+      saveOnce: (options) => {
+        if (useShowroomEditorStore.getState().showroomId !== showroomStoreId) return { status: "superseded" };
+        return saveOnceRef.current(options);
+      },
+    });
+  }, [showroomStoreId]);
+
+  async function restoreDraftRevision(revisionId) {
+    const before = useShowroomEditorStore.getState();
+    if (before.showroomId !== showroomId || before.isDirty || before.autosaveStatus === "saving") return false;
+    setSaveError(null);
+    try {
+      const draft = await restoreShowroomDraftRevision(showroomId, revisionId, before.draftVersion, adminApiKey);
+      const current = useShowroomEditorStore.getState();
+      if (current.showroomId !== showroomId) return false;
+      // A local edit made during the request stays in the editor; markSaved's
+      // revision guard updates the server version without erasing that edit.
+      markSaved(draft, before.editRevision);
+      const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
+      if (useShowroomEditorStore.getState().showroomId === showroomId) setChecklist(freshChecklist);
+      toast?.(t("toasts.draftRevisionRestored"));
+      return true;
+    } catch (error) {
+      if (useShowroomEditorStore.getState().showroomId !== showroomId) return false;
+      if (error.status === 401) handleSessionExpired();
+      else if (error.status === 409) {
+        setAutosaveStatus("conflict");
+        setConflict(true);
+      } else setSaveError(error);
       return false;
     }
   }
@@ -196,9 +238,11 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
       const updated = await setShowroomStatus(showroomId, status, adminApiKey);
       initEditor(showroomId, updated, updated.draft, checklist);
       toast?.(status === "DRAFT" ? t("toasts.showroomUnpublished") : status === "UNLISTED" ? t("toasts.showroomUnlisted") : t("toasts.showroomUpdated"));
+      return true;
     } catch (error) {
       if (error.status === 401) handleSessionExpired();
       else setSaveError(error);
+      return false;
     } finally {
       setPublishing(false);
     }
@@ -208,14 +252,14 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
     setPublishing(true);
     setSaveError(null);
     try {
-      if (isDirty && !(await saveDraft(false))) return;
+      if (isDirty && (await saveDraft(false)).status !== "saved") return;
       const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
       setChecklist(freshChecklist);
       if (!freshChecklist.valid) {
         setSaveError(new Error(freshChecklist.errors.map((item) => item.message).join("; ")));
         return;
       }
-      const updated = await publishShowroomEditor(showroomId, adminApiKey);
+      const updated = await publishShowroomEditor(showroomId, useShowroomEditorStore.getState().draftVersion, adminApiKey);
       initEditor(showroomId, updated, updated.draft, freshChecklist);
       toast?.(t("toasts.showroomPublished"));
     } catch (error) {
@@ -230,7 +274,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
     setPublishing(true);
     setSaveError(null);
     try {
-      if (isDirty && !(await saveDraft(false))) return;
+      if (isDirty && (await saveDraft(false)).status !== "saved") return;
       const freshChecklist = await validateShowroomEditor(showroomId, adminApiKey);
       setChecklist(freshChecklist);
       if (!freshChecklist.valid) {
@@ -253,6 +297,7 @@ export function useShowroomDraftActions(draftState, { showroomId, adminApiKey, t
     handleSessionExpired,
     reloadLatestDraft,
     keepMyChanges,
+    restoreDraftRevision,
     changeStatus,
     publish,
     submitForReview,

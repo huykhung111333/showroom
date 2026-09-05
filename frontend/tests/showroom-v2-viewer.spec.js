@@ -286,7 +286,8 @@ test("viewer presents the Lite product links without mounting a Canvas when WebG
 });
 
 test("adaptive quality snapshots the constrained derivative URL before Canvas mounts", async ({ page }) => {
-  test.setTimeout(60_000);
+  // Two complete scene loads include a document reload on a software renderer.
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     if (!window.localStorage.getItem("showroom.display-quality.v1")) {
       window.localStorage.setItem("showroom.display-quality.v1", "CONSTRAINED");
@@ -339,8 +340,13 @@ test("adaptive quality snapshots the constrained derivative URL before Canvas mo
   await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 30_000 });
   expect(derivativeRequests.some((url) => url.includes("adaptive-tier=constrained"))).toBe(true);
 
-  await qualitySelector.selectOption("BALANCED");
-  await expect(qualitySelector).toHaveValue("BALANCED");
+  // Changing the tier persists the preference and reloads the whole document.
+  // Register before selecting so even a fast same-URL reload cannot be missed.
+  await Promise.all([
+    page.waitForEvent("domcontentloaded", { timeout: 60_000 }),
+    qualitySelector.selectOption("BALANCED"),
+  ]);
+  await expect(page.locator(".v2-quality-selector select")).toHaveValue("BALANCED", { timeout: 30_000 });
   await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 30_000 });
   expect(derivativeRequests.some((url) => url.includes("adaptive-tier=balanced"))).toBe(true);
 });
@@ -471,7 +477,9 @@ test("product list opens an accessible deep-linked modal and Escape or Back clos
 });
 
 test("linked products activate only after a completed click gesture", async ({ page }) => {
-  test.setTimeout(60_000);
+  // CI SwiftShader can exhaust 60s across drag, re-target and modal preparation;
+  // retain every real pointer gesture and the production scene lifecycle.
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.goto(`/showrooms/${interactionShowroomId}/enter`);
   await expect(page.locator(".v2-viewer-loading-overlay")).toHaveAttribute("aria-hidden", "true", { timeout: 20_000 });

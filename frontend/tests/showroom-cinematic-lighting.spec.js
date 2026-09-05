@@ -44,17 +44,25 @@ test("window daylight and point lights persist through the editor, public API, a
     // editor's normal reversible command history.
     const undo = page.getByRole("button", { name: "Undo" });
     const redo = page.getByRole("button", { name: "Redo" });
-    await undo.click();
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Control+Z");
     await expect(page.getByText("0/8", { exact: true })).toBeVisible();
-    await undo.click();
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Control+Z");
     await expect(page.getByText("No room lights yet.", { exact: true })).toBeVisible();
     await expect(redo).toBeEnabled();
-    await redo.click();
+    await redo.focus();
+    await expect(redo).toBeFocused();
+    await page.keyboard.press("Control+Shift+Z");
     await expect(
       page.locator(".v2-lighting-room-lights__header").getByText("1 ceiling · 0 local", { exact: true }),
     ).toBeVisible();
     await expect(redo).toBeEnabled();
-    await redo.click();
+    await redo.focus();
+    await expect(redo).toBeFocused();
+    await page.keyboard.press("Control+Shift+Z");
     // Redo remounts the room-light controls collapsed. Its summary remains
     // visible while the per-list 1/8 count is intentionally hidden.
     await expect(
