@@ -132,7 +132,10 @@ jobs:
             files: >-
               tests/public-routes.smoke.spec.js tests/publishReview.e2e.spec.js
               tests/showroom.smoke.spec.js
-          - name: showroom-3d
+          # The complete 3D suite exceeds GitHub's 45-minute job cap even with
+          # the stable software renderer. Keep every spec isolated so each
+          # gets a fresh database and browser without dropping coverage.
+          - name: showroom-v2-editor
             # Headless hosted runners have no hardware renderer. The
             # browser-default fallback stalls editor interactions and causes
             # individual tests to exhaust their 120s cap; use the explicit
@@ -140,9 +143,22 @@ jobs:
             renderer: swiftshader
             showroom_quality_tier: constrained
             production_server: "true"
-            files: >-
-              tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js
-              tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js
+            files: tests/showroom-v2-editor.spec.js
+          - name: showroom-editor-ux
+            renderer: swiftshader
+            showroom_quality_tier: constrained
+            production_server: "true"
+            files: tests/showroom-editor-ux.spec.js
+          - name: showroom-v2-viewer
+            renderer: swiftshader
+            showroom_quality_tier: constrained
+            production_server: "true"
+            files: tests/showroom-v2-viewer.spec.js
+          - name: showroom-cinematic-lighting
+            renderer: swiftshader
+            showroom_quality_tier: constrained
+            production_server: "true"
+            files: tests/showroom-cinematic-lighting.spec.js
 
     name: e2e (${{ matrix.suite.name }})
 
