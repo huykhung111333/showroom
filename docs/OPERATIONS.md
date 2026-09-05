@@ -600,13 +600,19 @@ real traffic data justifies revising them.
 | 3D viewer load success rate | 98% | Allows for real-world asset/network failures without masking a systemic regression. |
 | Preview queue oldest-job age | 10 minutes | Matches `PREVIEW_RENDER_TIMEOUT_MS`-scale expectations for the preview worker. |
 
-The GitHub Actions workflow `Production Health Check` is merged on `main` and
-is configured for public VPS live/ready, Worker and frontend probes every 15
-minutes, with three retries and a deduplicated owner-assigned incident issue.
-Its 2026-09-05 manual dispatch was blocked before job startup by a GitHub
-account payment/spending-limit condition, so it is not yet operational evidence.
-These targets require 30 days of production observation before compliance is
-claimed.
+The GitHub Actions workflow `Production Health Check` runs public VPS
+live/ready, Worker and frontend probes every 15 minutes, with three retries and
+a deduplicated owner-assigned incident issue. It runs only on the repository's
+`uptime-monitor` self-hosted runner because the private repository consumed its
+GitHub Free hosted-runner allowance. The runner is a dedicated non-root VPS
+service with no Docker group access, no Linux capabilities, a private `/tmp`,
+read-only system paths, and a writable runner directory only; this workflow does
+not check out repository code and uses only `curl` and Python's standard
+library. Install it with
+`deploy/production/install-github-uptime-runner.sh`, passing the one-hour
+registration token over standard input. No runner token belongs in an
+environment file or repository. These targets require 30 days of production
+observation before compliance is claimed.
 
 ## Error monitoring (OPS-002/O3) — production verified 2026-09-05
 
