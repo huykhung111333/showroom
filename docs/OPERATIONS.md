@@ -587,43 +587,33 @@ real traffic data justifies revising them.
 
 | SLO | Target | Rationale |
 | --- | --- | --- |
-| Frontend availability | 99.5% monthly | Vercel-hosted static SPA; matches typical single-region static hosting expectations. |
-| API availability | 99.5% monthly | Single Render instance, no documented multi-region failover today. |
-| API p95 latency | 500 ms | Generous headroom over typical Postgres-backed CRUD/catalog reads observed locally. |
+| Frontend availability | 99.5% monthly | Single VPS deployment; target is an initial availability objective. |
+| API availability | 99.5% monthly | Single VPS deployment, with no multi-region failover. |
+| API p95 latency | 500 ms | Initial health-API target; do not claim compliance before 30 days of samples. |
 | 3D viewer load success rate | 98% | Allows for real-world asset/network failures without masking a systemic regression. |
 | Preview queue oldest-job age | 10 minutes | Matches `PREVIEW_RENDER_TIMEOUT_MS`-scale expectations for the preview worker. |
 
-Error monitoring now exists (see OPS-002/O3 below); an uptime-monitor
-destination for the availability SLOs specifically is still not configured.
-These targets have not yet been reviewed against real production traffic —
-revisit once enough traffic has accumulated.
+The GitHub Actions workflow `Production Health Check` is merged on `main` and
+is configured for public VPS live/ready, Worker and frontend probes every 15
+minutes, with three retries and a deduplicated owner-assigned incident issue.
+Its 2026-09-05 manual dispatch was blocked before job startup by a GitHub
+account payment/spending-limit condition, so it is not yet operational evidence.
+These targets require 30 days of production observation before compliance is
+claimed.
 
-## Error monitoring (OPS-002/O3) — live 2026-07-26
+## Error monitoring (OPS-002/O3) — production verified 2026-09-05
 
-Release owner created the Sentry account/org (`nguyen-xuan-huy`) — the one
-part of this that required a third-party account signup this environment
-could not do on its own — and provided two project DSNs.
-
-- **Backend** (`@sentry/node`, already wired in `backend/src/lib/monitoring.js`
-  → `middleware/errors.js`'s error handler, only reports 5xx, `beforeSend`
-  redacts auth/cookie/token/secret keys): `SENTRY_DSN` set on both Render
-  `showroom-api` (production) and `showroom-api-staging`, with
-  `SENTRY_ENVIRONMENT` set to `production`/`staging` respectively so both
-  feed the same Sentry project distinguished by tag. Both redeployed
-  (`dep-d9iqiqcm0tmc739vf180` / `dep-d9iqiqj231ec739r3tag`, both `live`);
-  `/api/health` confirmed `ok` on both afterward.
-- **Frontend** (`@sentry/react`, wired in `frontend/src/monitoring.js`):
-  `VITE_SENTRY_DSN` set on the Vercel `showroom` project (production +
-  preview targets) via a release-owner-provided Vercel token, then
-  redeployed (`dpl_FD2yV2V6qQysRuN8XuZ9XMNf5cu6`, confirmed aliased to the
-  live `showroom-rho-inky.vercel.app` domain).
-
-Not yet done: no uptime-monitor destination configured (the availability
-SLOs above still have no external check). A real 5xx did end up firing
-through the pipeline unintentionally during the Resend rollout below (see
-that section) — genuine live evidence the capture wiring works — but no one
-has actually opened the Sentry dashboard to confirm the event landed there
-end-to-end.
+- **Backend:** production uses `@sentry/node` through
+  `backend/src/lib/monitoring.js` and sanitized error middleware. `SENTRY_DSN`
+  is injected only through the VPS root-owned environment file; it is never
+  documented or committed.
+- A controlled production background exception created a Sentry issue and
+  triggered the active Email alert rule for `node-express`.
+- Sentry Email Routing selects `huykhugclone98@gmail.com` for `node-express`.
+  The mailbox owner confirmed receipt of Sentry’s “New issue” alert. Incident
+  ownership remains the current account owner.
+- Staging has no copied production Sentry DSN or credential. Add a distinct
+  staging DSN only after its alert destination is defined.
 
 ### Showroom Editor funnel events
 

@@ -8,16 +8,22 @@ the current contract is in `PROJECT.md`.
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
   local checkout.
-- Configure and validate an external uptime monitor for `/api/live`; origin
-  HTTPS, Nginx redirects, Cloudflare Full (strict), and Always Use HTTPS are
-  already active.
+- GitHub Actions monitor configuration is merged on `main`: it probes the
+  public VPS live/ready, Worker and frontend endpoints every 15 minutes, with
+  three retries and a deduplicated incident issue assigned to the owner.
+  A manual dispatch on 2026-09-05 was rejected before job startup because the
+  GitHub account reported failed recent payment or a spending-limit condition.
+  Do not claim monitoring is operational until the account condition is
+  resolved and a dispatch passes. Cloudflare Full (strict) and Always Use HTTPS
+  are verified.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
   dependency order. Verify private R2 avatar access/cleanup and STAFF/CUSTOMER
   cookie/CSRF isolation before human rollout approval.
-- Confirm R2 CORS/lifecycle/token, off-host PostgreSQL backup replication,
-  Sentry destinations, uptime alerts,
-  incident ownership, traffic/SLOs, and supported device/browser matrix.
+- The production Sentry controlled event reached the project, triggered its
+  Email rule, and the mailbox owner confirmed the received “New issue” email.
+  The alert destination is routed to `huykhugclone98@gmail.com`. Retain 30 days
+  of SLO, queue/audit and uptime evidence before claiming compliance.
 - Retain V2/V3 rollout evidence: the 2026-08-28 production canary applied the
   pg-boss, composition and heartbeat migrations, verified queue setup, worker
   heartbeat and V3 audit, and retired the V1/GitHub cron. Review bounded
