@@ -612,7 +612,10 @@ library. Install it with
 `deploy/production/install-github-uptime-runner.sh`, passing the one-hour
 registration token over standard input. No runner token belongs in an
 environment file or repository. These targets require 30 days of production
-observation before compliance is claimed.
+observation before compliance is claimed. A manual dispatch with
+`simulate_failure=true` appends a reserved `.invalid` URL, creates a separate
+`[test] Production uptime incident`, and does not contact a failed production
+service. Close that test issue only after recording the workflow evidence.
 
 ## Error monitoring (OPS-002/O3) — production verified 2026-09-05
 

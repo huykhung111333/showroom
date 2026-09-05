@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: Create a controlled test incident without probing a production failure
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -25,11 +31,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for url in \
+          urls=(
             https://vuherastudio.cloud/api/live \
             https://vuherastudio.cloud/api/ready \
             https://showroom-production-assets.huykhug98.workers.dev/healthz \
-            https://vuherastudio.cloud/; do
+            https://vuherastudio.cloud/
+          )
+          if [ "${{ inputs.simulate_failure || 'false' }}" = 'true' ]; then
+            # Reserved RFC 2606 name: no production service is contacted by this test.
+            urls+=(https://uptime-monitor-test.invalid/)
+          fi
+          for url in "${urls[@]}"; do
             curl --fail --silent --show-error --output /dev/null \
               --retry 3 --retry-all-errors --retry-delay 5 \
               --connect-timeout 5 --max-time 15 \
@@ -44,13 +56,16 @@ jobs:
         run: |
           set -euo pipefail
           title='Production uptime incident'
+          if [ "${{ inputs.simulate_failure || 'false' }}" = 'true' ]; then
+            title='[test] Production uptime incident'
+          fi
           issues=$(curl --fail --silent --show-error \
             --header "Authorization: Bearer ${GITHUB_TOKEN}" \
             --header 'Accept: application/vnd.github+json' \
             "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100")
-          issue=$(python3 -c 'import json, sys; print(next((str(row["number"]) for row in json.load(sys.stdin) if row.get("title") == "Production uptime incident" and "pull_request" not in row), ""))' <<<"${issues}")
+          issue=$(python3 -c 'import json, sys; title = sys.argv[1]; print(next((str(row["number"]) for row in json.load(sys.stdin) if row.get("title") == title and "pull_request" not in row), ""))' "$title" <<<"${issues}")
           if [ -z "$issue" ]; then
-            body=$(python3 -c 'import json, sys; print(json.dumps({"title": "Production uptime incident", "assignees": ["huykhung111333"], "body": "@huykhung111333 Production probes failed after three retries. Investigate live/ready, Worker and origin health.\n\nEvidence: " + sys.argv[1]}))' "$RUN_URL")
+            body=$(python3 -c 'import json, sys; print(json.dumps({"title": sys.argv[1], "assignees": ["huykhung111333"], "body": "@huykhung111333 Production probes failed after three retries. Investigate live/ready, Worker and origin health.\n\nEvidence: " + sys.argv[2]}))' "$title" "$RUN_URL")
             curl --fail --silent --show-error --request POST \
               --header "Authorization: Bearer ${GITHUB_TOKEN}" \
               --header 'Accept: application/vnd.github+json' \
