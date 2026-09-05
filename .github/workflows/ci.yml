@@ -142,13 +142,16 @@ jobs:
             # software renderer with the constrained-quality coverage below.
             renderer: swiftshader
             showroom_quality_tier: constrained
-            production_server: "true"
+            # Viewer coverage uses the production bundle below. Keep editor
+            # interactions on Vite so one software-rendered R3F canvas does
+            # not serially block every authoring flow for tens of minutes.
+            production_server: ""
             adaptive_showroom_quality: ""
             files: tests/showroom-v2-editor.spec.js
           - name: showroom-editor-ux
             renderer: swiftshader
             showroom_quality_tier: constrained
-            production_server: "true"
+            production_server: ""
             adaptive_showroom_quality: ""
             files: tests/showroom-editor-ux.spec.js
           - name: showroom-v2-viewer
@@ -160,7 +163,7 @@ jobs:
           - name: showroom-cinematic-lighting
             renderer: swiftshader
             showroom_quality_tier: constrained
-            production_server: "true"
+            production_server: ""
             adaptive_showroom_quality: ""
             files: tests/showroom-cinematic-lighting.spec.js
 
