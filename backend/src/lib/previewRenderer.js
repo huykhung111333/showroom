@@ -100,7 +100,7 @@ async function captureRenderer({ mode, params, viewport, timeoutMs }) {
       error.code = previewState.error?.code ?? "PREVIEW_RENDER_FAILED";
       throw error;
     }
-    return await page.screenshot({ type: "png" });
+    return await page.screenshot({ type: "png", timeout: timeoutMs });
   } finally {
     await browser.close();
   }
