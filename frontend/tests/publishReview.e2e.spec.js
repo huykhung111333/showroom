@@ -302,31 +302,23 @@ test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — sho
   await expect(submitBtn).toBeVisible({ timeout: 20_000 });
   let patchCount = 0;
   let releaseFirstPatch;
-  let markFirstPatchStarted;
-  const firstPatchStarted = new Promise((resolve) => { markFirstPatchStarted = resolve; });
   const firstPatchReleased = new Promise((resolve) => { releaseFirstPatch = resolve; });
   const draftRoute = async (route) => {
-    if (route.request().method() !== "PATCH") {
-      await route.continue();
-      return;
-    }
+    if (route.request().method() !== "PATCH") return route.continue();
     patchCount += 1;
-    if (patchCount === 1) {
-      markFirstPatchStarted();
-      await firstPatchReleased;
-    }
+    if (patchCount === 1) await firstPatchReleased;
     await route.continue();
   };
-
   try {
     await page.route(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
-    await page.getByRole("button", { name: /^Section:/ }).click();
-    await page.getByRole("menuitem", { name: "Assets", exact: true }).click();
-    const addAsset = page.locator(".v2-library-item").first().getByRole("button", { name: /Add/ });
-    await expect(addAsset).toBeVisible({ timeout: 10_000 });
-    await addAsset.click();
-    await firstPatchStarted;
-
+    // Edit an existing spawn coordinate to start a real autosave without
+    // coupling the review race to adding and warming another model.
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
+    await page.getByRole("menuitem", { name: "Visitor", exact: true }).click();
+    const spawnX = page.locator(".v2-lp-section", { hasText: "Spawn point" }).getByLabel("X").first();
+    await spawnX.fill("3");
+    await spawnX.press("Tab");
+    await expect.poll(() => patchCount).toBe(1);
     await expect(submitBtn).toBeEnabled();
     const reviewResponse = page.waitForResponse((response) =>
       response.request().method() === "POST" && response.url().endsWith(`/api/admin/showrooms/${showroom.id}/reviews`),
@@ -336,7 +328,7 @@ test("Showroom mirror: ORG_EDITOR submits for review, ORG_ADMIN approves — sho
     expect((await reviewResponse).ok()).toBe(true);
     expect(patchCount).toBe(2);
   } finally {
-    releaseFirstPatch?.();
+    releaseFirstPatch();
     await page.unroute(`**/api/admin/showrooms/${showroom.id}/draft`, draftRoute);
   }
   await expect(page.getByText("Awaiting review")).toBeVisible({ timeout: 10_000 });

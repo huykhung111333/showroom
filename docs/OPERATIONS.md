@@ -257,14 +257,14 @@ reported. Policy matches the exact npm advisory ID set and affected range for
 each workspace/package; a new advisory on an excepted package is not inherited
 by the old exception.
 
-As reviewed on 2026-09-03, the only production findings are the temporary
-Prisma CLI-path exceptions recorded in the policy; the only development finding
-is frontend's transitive `browserslist`, reported separately because it is not
-packaged into a deployed artifact. Frontend's transitive `nanoid` is patched at
-`3.3.18`. An empty `findings` array remains an explicitly valid policy state.
-The obsolete package-level `security-exceptions.json` and
-`scripts/audit-gate.js` were removed so a stale package name cannot silently
-waive a future advisory.
+As reviewed on 2026-09-04, the only findings are the temporary Prisma CLI-path
+exceptions recorded in the policy. Frontend's transitive `browserslist` no
+longer appears in the npm advisory report and its stale development-only record
+was removed; `nanoid` remains patched at `3.3.18`. An empty `findings` array
+remains an explicitly valid policy state.
+The obsolete package-level `security-exceptions.json` was removed. Both
+`scripts/audit-gate.js` and `npm run security:audit` read the canonical policy,
+so a stale package name cannot silently waive a future advisory.
 
 The backend pins every transitive Sharp edge to the direct patched Sharp line
 through npm's documented `$sharp` override reference:
@@ -327,16 +327,12 @@ PostgreSQL client tools on the host.
 7. Roll out account flags one dependency layer at a time and retain a rollback
    window. Disabling flags hides traffic without deleting additive account data.
 
-`render.yaml`'s `showroom-api` web service runs the read-only asset-cleanup
-migration preflight followed by `prisma migrate deploy` as a `preDeployCommand`
-— after build, before the new instance receives traffic
-(DEP-002). A failed migration fails the deploy and leaves the previous
-instance serving; `startCommand` (`node src/server.js`) intentionally does
-not also run migrations, so this pre-deploy step is production's only
-migration path. `backend/package.json`'s `start` script runs only
-`node src/server.js`; neither Render nor a manual `npm start` applies a
-migration. Every deployment must run `npm run prisma:migrate:deploy` as a
-separate pre-deploy step and verify it before the new process receives traffic.
+Production migrations run only through the VPS release procedure above.
+`render.yaml` is a legacy provider configuration; its pre-deploy migration
+hook is not the current production path. `backend/package.json`'s `start`
+script runs only `node src/server.js`. A manual `npm start` does not apply
+migrations. Every release must verify the separate migration step before
+the new process receives traffic.
 
 Production provider facts verified on 2026-08-12:
 
@@ -347,13 +343,14 @@ Production provider facts verified on 2026-08-12:
   was intentionally initialized without importing legacy Render data after
   explicit owner approval.
 - A Let's Encrypt certificate covers both hostnames and Certbot has a renewal
-  timer. Cloudflare Full (strict) and Always Use HTTPS still require dashboard
-  verification because provider dashboard state is not inferred from origin
-  behavior.
+  timer. Cloudflare Full (strict) and Always Use HTTPS were verified through
+  the Cloudflare API on 2026-09-04; do not infer either setting from origin
+  behavior alone.
 - R2 bucket and public Worker credentials were transferred through the secure
   VPS environment file; no asset bytes are stored in application images.
-- The production incident owner, uptime-alert destination, Sentry destination,
-  and off-host backup destination remain unset.
+- The production incident owner, uptime-alert destination, and off-host backup
+  destination remain unset. Sentry runtime configuration is present, but its
+  destination still needs an independent delivery check.
 
 ## Frontend security headers (SEC-001, SEC-002)
 

@@ -38,6 +38,9 @@ test("showroom editor empty state routes to the asset library", async ({ page })
 });
 
 test("showroom editor groups frequent work into labelled Scene, Look, and Visitor contexts", async ({ page }) => {
+  // This traverses every editor workspace while a full R3 scene runs under
+  // CI SwiftShader, so cleanup needs headroom beyond the global 120s budget.
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `UX workspace contexts ${Date.now()}`);
   try {
     await openAdmin(page, `/admin/showrooms/${showroom.id}/edit`);
@@ -427,6 +430,9 @@ test("showroom editor keeps inspector compact while long placement lists scroll"
 });
 
 test("scene rows, action menu, search, sections and locked transform stay compact", async ({ page }) => {
+  // Preserve the complete interaction sequence and leave enough time for its
+  // fixture cleanup when the CI software renderer is saturated.
+  test.setTimeout(180_000);
   const showroom = await createShowroom(page, `UX Populated ${Date.now()}`);
   const placements = Array.from({ length: 5 }, (_, index) => ({
     id: `ux-placement-${index}`,
@@ -482,9 +488,21 @@ test("scene rows, action menu, search, sections and locked transform stay compac
     await page.getByRole("button", { name: "Collapse Showroom inspector" }).click();
     // Change away from the already-selected locked row before selecting it
     // again, so the collapsed-inspector activity signal has a real event.
+    // Record the 1.8s pulse in the DOM so a slow renderer round trip cannot
+    // miss the actual class transition before Playwright reads it back.
+    const collapsedInspector = page.locator(".v2-inspector.is-collapsed");
+    await collapsedInspector.evaluate((element) => {
+      const observer = new MutationObserver(() => {
+        if (element.classList.contains("has-activity")) {
+          element.setAttribute("data-e2e-activity-observed", "true");
+          observer.disconnect();
+        }
+      });
+      observer.observe(element, { attributes: true, attributeFilter: ["class"] });
+    });
     await page.locator(".v2-tree-row", { hasText: "Placement 2" }).locator(".v2-tree-select").click();
     await lockedRow.locator(".v2-tree-select").click();
-    await expect(page.locator(".v2-inspector.is-collapsed")).toHaveClass(/has-activity/);
+    await expect(collapsedInspector).toHaveAttribute("data-e2e-activity-observed", "true");
     await page.getByRole("button", { name: "Expand Showroom inspector" }).click();
 
     const identity = page.getByRole("button", { name: /Identity & role/ });

@@ -9,6 +9,14 @@ const renderBlueprint = await readFile(
   new URL("../../render.yaml", import.meta.url),
   "utf8",
 );
+const ciWorkflow = await readFile(
+  new URL("../../.github/workflows/ci.yml", import.meta.url),
+  "utf8",
+);
+const prismaSchema = await readFile(
+  new URL("../prisma/schema.prisma", import.meta.url),
+  "utf8",
+);
 const productionCompose = await readFile(
   new URL("../../compose.production.yaml", import.meta.url),
   "utf8",
@@ -90,6 +98,20 @@ test("Render API deployment gates migrations on the cleanup schema preflight", (
   assert.match(apiService, /^\s+startCommand: npm run start$/m);
 });
 
+test("the non-browser release gate installs Chromium for backend renderer tests", () => {
+  const verifyJob = ciWorkflow.match(/  verify:[\s\S]*?(?=\n  e2e:)/)?.[0] ?? "";
+  assert.match(verifyJob, /npx playwright install --with-deps chromium/);
+  assert.match(verifyJob, /working-directory: backend/);
+});
+
+test("the Prisma schema declares cleanup maintenance delegates used at runtime", () => {
+  assert.match(prismaSchema, /enum AssetCleanupOperationStatus\s*\{/);
+  assert.match(prismaSchema, /model AssetCleanupOperation\s*\{/);
+  assert.match(prismaSchema, /model AssetPresignLease\s*\{/);
+  assert.match(prismaSchema, /model AssetCleanupBarrier\s*\{/);
+  assert.match(prismaSchema, /model AssetRuntimeIdentity\s*\{/);
+});
+
 test("VPS production Compose keeps public traffic behind host Nginx", () => {
   assert.match(productionCompose, /127\.0\.0\.1:4000:4000/);
   assert.match(productionCompose, /127\.0\.0\.1:8080:80/);
@@ -120,6 +142,11 @@ test("VPS images use production builds instead of development servers", () => {
   );
   assert.match(backendDockerfile, /CMD \["node", "src\/server\.js"\]/);
   assert.doesNotMatch(backendDockerfile, /npm run dev/);
+  assert.match(
+    backendDockerfile,
+    /COPY --chown=app:app backend\/scripts \.\/scripts/,
+    "the API image must include its controlled maintenance commands",
+  );
   assert.match(frontendDockerfile, /RUN npm run build/);
   assert.match(frontendDockerfile, /FROM nginx:/);
   assert.doesNotMatch(frontendDockerfile, /vite preview|npm run dev/);

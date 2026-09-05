@@ -218,6 +218,7 @@
   "quickView": {
     "ariaLabel": "Xem nhanh 3D cho {{name}}",
     "close": "Đóng xem nhanh",
+    "openFullViewer": "Mở trong trình xem đầy đủ",
     "loading": "Đang tải xem nhanh 3D...",
     "loadError": "Không thể tải xem nhanh 3D.",
     "nextKicker": "Tiếp tục khám phá",

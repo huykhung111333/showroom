@@ -75,7 +75,15 @@ test("avatar lifecycle is owner-bound, idempotent, normalized, and independent f
 test("avatar presign persists capability expiry from signing completion", async () => {
   let current = new Date("2026-08-04T00:00:00.000Z");
   let row;
+  let lease;
+  const tx = {
+    $executeRaw: async () => {},
+    assetCleanupOperation: { findFirst: async () => null },
+    assetPresignLease: { create: async ({ data }) => { lease = data; } },
+  };
   const client = {
+    $transaction: async (callback) => callback(tx),
+    assetPresignLease: { updateMany: async () => ({ count: 1 }) },
     profileAvatarUpload: {
       create: async ({ data }) => { row = { ...data, state: "PENDING", capabilityExpiresAt: null }; },
       updateMany: async ({ where, data }) => {
@@ -100,6 +108,7 @@ test("avatar presign persists capability expiry from signing completion", async 
   assert.equal(row.expiresAt.toISOString(), "2026-08-04T00:15:10.000Z");
   assert.equal(row.capabilityExpiresAt.toISOString(), "2026-08-04T00:15:10.000Z");
   assert.equal(result.expiresAt.toISOString(), row.capabilityExpiresAt.toISOString());
+  assert.equal(lease.scope, "PROFILE_AVATAR_UPLOAD");
 });
 
 test("avatar completion reconciles a final write whose successful response was lost", async () => {

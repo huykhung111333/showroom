@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePresignDeploymentAttestation } from "../scripts/attestAssetPresignLeaseDeployment.js";
-import { resolveRuntimeBindings } from "../scripts/generateAssetInventoryManifest.js";
+import { resolveAssetRuntimeBindings } from "../src/lib/assetRuntimeBindings.js";
 
 const revision = "abcdef1234567";
 const deploymentNonce = "11111111-1111-4111-8111-111111111111";
@@ -14,7 +14,10 @@ const stagingEnv = {
   ASSET_DATABASE_GENERATION: "database-generation-one",
 };
 const installationId = "22222222-2222-4222-8222-222222222222";
-const runtimeBindings = resolveRuntimeBindings(stagingEnv, installationId);
+const runtimeBindings = resolveAssetRuntimeBindings(stagingEnv, {
+  databaseInstallationId: installationId,
+  databaseOid: "12345",
+});
 const databaseFingerprint = runtimeBindings.databaseFingerprint;
 const deploymentEpoch = runtimeBindings.backendDeploymentEpoch;
 const approvedArgs = [

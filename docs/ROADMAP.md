@@ -8,8 +8,8 @@ the current contract is in `PROJECT.md`.
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
   local checkout.
-- Set Cloudflare SSL/TLS to Full (strict), verify Always Use HTTPS, and add an
-  external uptime monitor for `/api/live`; origin HTTPS and Nginx redirects are
+- Configure and validate an external uptime monitor for `/api/live`; origin
+  HTTPS, Nginx redirects, Cloudflare Full (strict), and Always Use HTTPS are
   already active.
 - Run User Profile integration and staging smoke with all five flags explicitly
   false, then enable registration, profile, avatar, library, and history in
@@ -18,8 +18,6 @@ the current contract is in `PROJECT.md`.
 - Confirm R2 CORS/lifecycle/token, off-host PostgreSQL backup replication,
   Sentry destinations, uptime alerts,
   incident ownership, traffic/SLOs, and supported device/browser matrix.
-- Audit production preview metadata/storage read-only before proposing a
-  separately approved repair.
 - Retain V2/V3 rollout evidence: the 2026-08-28 production canary applied the
   pg-boss, composition and heartbeat migrations, verified queue setup, worker
   heartbeat and V3 audit, and retired the V1/GitHub cron. Review bounded

@@ -5,6 +5,9 @@ const API_BASE_URL = `http://localhost:${process.env.E2E_BACKEND_PORT ?? "4100"}
 const headers = { "x-admin-api-key": "test-admin-key" };
 
 test("window daylight and point lights persist through the editor, public API, and viewer", async ({ page }) => {
+  // This covers two complete R3 scenes plus editor history under CI SwiftShader.
+  // Keep the real interactions while allowing the software renderer to settle.
+  test.setTimeout(240_000);
   const showroom = await createShowroom(page, `Cinematic lighting ${Date.now()}`);
   let mutationHeaders = headers;
 
@@ -42,11 +45,27 @@ test("window daylight and point lights persist through the editor, public API, a
 
     // Both the preset and the local-light mutation must participate in the
     // editor's normal reversible command history.
-    await page.getByRole("button", { name: "Undo" }).click();
+    const undo = page.getByRole("button", { name: "Undo" });
+    const redo = page.getByRole("button", { name: "Redo" });
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Control+Z");
     await expect(page.getByText("0/8", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Undo" }).click();
-    await page.getByRole("button", { name: "Redo" }).click();
-    await page.getByRole("button", { name: "Redo" }).click();
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Control+Z");
+    await expect(page.getByText("No room lights yet.", { exact: true })).toBeVisible();
+    await expect(redo).toBeEnabled();
+    await redo.focus();
+    await expect(redo).toBeFocused();
+    await page.keyboard.press("Control+Shift+Z");
+    await expect(
+      page.locator(".v2-lighting-room-lights__header").getByText("1 ceiling · 0 local", { exact: true }),
+    ).toBeVisible();
+    await expect(redo).toBeEnabled();
+    await redo.focus();
+    await expect(redo).toBeFocused();
+    await page.keyboard.press("Control+Shift+Z");
     // Redo remounts the room-light controls collapsed. Its summary remains
     // visible while the per-list 1/8 count is intentionally hidden.
     await expect(
@@ -56,7 +75,9 @@ test("window daylight and point lights persist through the editor, public API, a
     await openLightingDisclosure(page, "Fine-tune lighting");
     const exposure = page.getByRole("spinbutton", { name: "Exposure", exact: true });
     await exposure.fill("1.3");
-    await exposure.blur();
+    // The controlled input may remount after onChange; move focus through the
+    // page instead of asking Playwright to blur a potentially detached node.
+    await page.keyboard.press("Tab");
     await expect(page.locator(".v2-statusbar")).toContainText(/\d+ calls/);
 
     const saveResponse = page.waitForResponse(

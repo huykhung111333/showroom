@@ -78,6 +78,12 @@ jobs:
           done
         working-directory: workers/asset-proxy
 
+      # Backend preview-renderer tests launch Chromium directly; they are not
+      # covered by the isolated frontend E2E browser-install step below.
+      - name: Install Chromium for backend preview renderer tests
+        run: npx playwright install --with-deps chromium
+        working-directory: backend
+
       - name: Run non-browser R3 release gate
         run: npm run release:verify
         env:
@@ -126,16 +132,40 @@ jobs:
             files: >-
               tests/public-routes.smoke.spec.js tests/publishReview.e2e.spec.js
               tests/showroom.smoke.spec.js
-          - name: showroom-3d
-            # Forced SwiftShader repeatedly starves R3F interaction flows on
-            # hosted runners. Let Chromium choose its supported renderer while
-            # retaining the explicit constrained-quality coverage below.
-            renderer: browser-default
+          # The complete 3D suite exceeds GitHub's 45-minute job cap even with
+          # the stable software renderer. Keep every spec isolated so each
+          # gets a fresh database and browser without dropping coverage.
+          - name: showroom-v2-editor
+            # Headless hosted runners have no hardware renderer. The
+            # browser-default fallback stalls editor interactions and causes
+            # individual tests to exhaust their 120s cap; use the explicit
+            # software renderer with the constrained-quality coverage below.
+            renderer: swiftshader
             showroom_quality_tier: constrained
-            production_server: "true"
-            files: >-
-              tests/showroom-v2-editor.spec.js tests/showroom-editor-ux.spec.js
-              tests/showroom-v2-viewer.spec.js tests/showroom-cinematic-lighting.spec.js
+            # Viewer coverage uses the production bundle below. Keep editor
+            # interactions on Vite so one software-rendered R3F canvas does
+            # not serially block every authoring flow for tens of minutes.
+            production_server: ""
+            adaptive_showroom_quality: ""
+            files: tests/showroom-v2-editor.spec.js
+          - name: showroom-editor-ux
+            renderer: swiftshader
+            showroom_quality_tier: constrained
+            production_server: ""
+            adaptive_showroom_quality: ""
+            files: tests/showroom-editor-ux.spec.js
+          - name: showroom-v2-viewer
+            renderer: swiftshader
+            showroom_quality_tier: constrained
+            production_server: "1"
+            adaptive_showroom_quality: "true"
+            files: tests/showroom-v2-viewer.spec.js
+          - name: showroom-cinematic-lighting
+            renderer: swiftshader
+            showroom_quality_tier: constrained
+            production_server: ""
+            adaptive_showroom_quality: ""
+            files: tests/showroom-cinematic-lighting.spec.js
 
     name: e2e (${{ matrix.suite.name }})
 
@@ -162,6 +192,7 @@ jobs:
       E2E_CHROMIUM_RENDERER: ${{ matrix.suite.renderer }}
       VITE_E2E_SHOWROOM_QUALITY_TIER: ${{ matrix.suite.showroom_quality_tier }}
       E2E_PRODUCTION_SERVER: ${{ matrix.suite.production_server }}
+      VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: ${{ matrix.suite.adaptive_showroom_quality }}
 
     steps:
       - name: Checkout

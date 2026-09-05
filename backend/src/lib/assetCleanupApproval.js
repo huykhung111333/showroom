@@ -4,10 +4,19 @@ import {
   computeUploadSessionCleanupDeadline,
   UPLOAD_CAPABILITY_GRACE_MS,
 } from "./assetUploadSessionSweeper.js";
+import {
+  buildCleanupJournalCandidates,
+  countCleanupUnits,
+  digestCleanupJournalCandidates,
+} from "./assetCleanupCandidates.js";
 import { classifyPublicConsistency } from "./assetInventoryManifest.js";
+import { canonicalJson } from "./canonicalJson.js";
+
+export { canonicalJson } from "./canonicalJson.js";
 
 export const ASSET_CLEANUP_MANIFEST_VERSION = 1;
 export const ASSET_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
+const verifiedDryRunArtifacts = new WeakMap();
 
 const nullableIdentity = z.union([z.string().min(1).max(512), z.null()]);
 const nullableTimestamp = z.string().datetime({ offset: true }).nullable();
@@ -18,6 +27,7 @@ const runtimeBindingsSchema = z.object({
   storageFingerprint: sha256Fingerprint,
   publicEndpointFingerprint: sha256Fingerprint,
   backendRevision: z.string().min(1).max(191),
+  backendDeploymentEpoch: sha256Fingerprint,
   workerRevision: z.string().min(1).max(191),
 }).strict();
 const objectEvidenceSchema = z.object({
@@ -43,6 +53,7 @@ const cleanupManifestSchema = z.object({
     referenceMatrixVersion: z.number().int().positive(),
     databaseSchemaVersion: z.string().min(1).max(191),
     backendRevision: z.string().min(1).max(191),
+    backendDeploymentEpoch: sha256Fingerprint,
     workerRevision: z.string().min(1).max(191),
   }).strict(),
   execution: z.object({
@@ -192,10 +203,6 @@ const inventorySchema = z.object({
   }).passthrough(),
 }).passthrough();
 
-export function canonicalJson(value) {
-  return serializeCanonical(value);
-}
-
 export function computeManifestDigest(manifest) {
   return `sha256:${createHash("sha256").update(canonicalJson(manifest)).digest("hex")}`;
 }
@@ -243,6 +250,10 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
   const generatedAt = new Date(parsed.generatedAt);
   const expiresAt = new Date(parsed.expiresAt);
   const inventoryGeneratedAt = new Date(inventory.generatedAt);
+  const approvalValidUntil = new Date(Math.min(
+    expiresAt.getTime(),
+    inventoryGeneratedAt.getTime() + ASSET_INVENTORY_MAX_AGE_MS,
+  ));
   if (generatedAt > currentTime || expiresAt <= currentTime || expiresAt <= generatedAt) {
     blockers.push({ code: "MANIFEST_TIME_WINDOW_INVALID" });
   }
@@ -263,7 +274,8 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     && parsed.execution.maxCleanupUnits !== 1) {
     blockers.push({ code: "PRODUCTION_CANARY_BOUND_INVALID" });
   }
-  const cleanupUnitCount = countCleanupUnits(parsed.candidates);
+  const journalCandidates = buildCleanupJournalCandidates(parsed.candidates);
+  const cleanupUnitCount = countCleanupUnits(journalCandidates);
   if (cleanupUnitCount > parsed.execution.maxCleanupUnits) {
     blockers.push({ code: "CLEANUP_BATCH_LIMIT_EXCEEDED" });
   }
@@ -274,6 +286,7 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     [parsed.bindings.referenceMatrixVersion, runtime?.referenceMatrixVersion],
     [parsed.bindings.databaseSchemaVersion, runtime?.databaseSchemaVersion],
     [parsed.bindings.backendRevision, runtime?.backendRevision],
+    [parsed.bindings.backendDeploymentEpoch, runtime?.backendDeploymentEpoch],
     [parsed.bindings.workerRevision, runtime?.workerRevision],
     [parsed.bindings.referenceMatrixVersion, inventory?.referenceMatrixVersion],
     [inventory.runtimeBindings.environment, runtime?.runtimeEnvironment],
@@ -281,6 +294,7 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
     [inventory.runtimeBindings.storageFingerprint, runtime?.storageFingerprint],
     [inventory.runtimeBindings.publicEndpointFingerprint, runtime?.publicEndpointFingerprint],
     [inventory.runtimeBindings.backendRevision, runtime?.backendRevision],
+    [inventory.runtimeBindings.backendDeploymentEpoch, runtime?.backendDeploymentEpoch],
     [inventory.runtimeBindings.workerRevision, runtime?.workerRevision],
   ];
   if (bindingPairs.some(([expected, actual]) => expected !== actual)) {
@@ -343,33 +357,45 @@ export function evaluateCleanupDryRun({ manifest, presentedDigest, inventory, ru
   }
 
   if (blockers.length > 0) return blocked(blockers, computedDigest);
-  return {
+  const candidateSetDigest = digestCleanupJournalCandidates(journalCandidates);
+  const result = {
     ok: true,
     manifestId: parsed.manifestId,
     computedDigest,
     blockers: [],
+    candidateSetDigest,
+    journalCandidates,
+    approvedOperation: {
+      manifestId: parsed.manifestId,
+      manifestDigest: computedDigest,
+      inventoryDigest: liveInventoryDigest,
+      targetEnvironment: parsed.targetEnvironment,
+      executionMode: parsed.execution.mode,
+      maxCleanupUnits: parsed.execution.maxCleanupUnits,
+      executableDigest: parsed.bindings.executableDigest,
+      candidateSetDigest,
+      backendRevision: parsed.bindings.backendRevision,
+      backendDeploymentEpoch: parsed.bindings.backendDeploymentEpoch,
+      databaseFingerprint: inventory.runtimeBindings.databaseFingerprint,
+      approvalValidUntil,
+    },
     eligible: {
       assetIds: parsed.candidates.assetRows.map((item) => item.assetId).sort(),
       finalKeys: parsed.candidates.finalObjects.map((item) => item.key).sort(),
       stagingKeys: parsed.candidates.stagingObjects.map((item) => item.key).sort(),
     },
   };
+  verifiedDryRunArtifacts.set(result, structuredClone({
+    approvedOperation: result.approvedOperation,
+    journalCandidates: result.journalCandidates,
+  }));
+  return result;
 }
 
-function serializeCanonical(value) {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new TypeError("Canonical JSON requires finite numbers");
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) return `[${value.map(serializeCanonical).join(",")}]`;
-  if (typeof value !== "object" || value instanceof Date) throw new TypeError("Unsupported canonical JSON value");
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) throw new TypeError("Canonical JSON requires plain objects");
-  return `{${Object.keys(value).sort().map((key) => {
-    if (value[key] === undefined) throw new TypeError("Canonical JSON rejects undefined");
-    return `${JSON.stringify(key)}:${serializeCanonical(value[key])}`;
-  }).join(",")}}`;
+export function readVerifiedCleanupDryRunArtifact(value) {
+  const verified = value && typeof value === "object" ? verifiedDryRunArtifacts.get(value) : null;
+  if (!verified) throw new Error("Cleanup registration requires a verified dry-run artifact");
+  return structuredClone(verified);
 }
 
 function withoutVolatileTiming(value) {
@@ -478,18 +504,6 @@ function validateInventoryCoverage(inventory, blockers) {
       blockers.push({ code: "PUBLIC_EVIDENCE_NOT_RECONCILED", assetId: asset.id });
     }
   }
-}
-
-function countCleanupUnits(candidates) {
-  const units = new Set();
-  for (const item of candidates.assetRows) units.add(`asset:${item.assetId}`);
-  for (const item of candidates.finalObjects) units.add(item.assetId ? `asset:${item.assetId}` : `final:${item.key}`);
-  for (const item of candidates.stagingObjects) {
-    if (item.assetId) units.add(`asset:${item.assetId}`);
-    else if (item.uploadSessionId) units.add(`session:${item.uploadSessionId}`);
-    else units.add(`staging:${item.key}`);
-  }
-  return units.size;
 }
 
 function sessionUnsafeForCleanup(session, now) {

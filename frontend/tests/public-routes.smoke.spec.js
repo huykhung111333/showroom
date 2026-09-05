@@ -22,8 +22,8 @@ test("landing and product list render published products", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "Trải Nghiệm Sản Phẩm 3D Tương Tác" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Một cách rõ ràng hơn để trình bày từng chi tiết." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Đừng chỉ xem. Hãy bước vào." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Một cách tự nhiên hơn để cảm nhận sản phẩm." })).toBeVisible();
   await expect(page.locator(".public-landing-product-card")).toHaveCount(2);
   expect(moduleRequests.some((url) => url.includes("/src/ShowroomBootstrap.jsx"))).toBe(false);
   expect(moduleRequests.some((url) => url.includes("/src/admin/"))).toBe(false);
@@ -42,12 +42,12 @@ test("landing and product list render published products", async ({ page }) => {
 test("landing page shows both CTAs, a showrooms rail, and hero search", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("link", { name: /Khám phá sản phẩm/ })).toHaveAttribute("href", "/products");
-  await expect(page.getByRole("link", { name: /Khám phá showroom/ })).toHaveAttribute("href", "/showrooms");
-  await expect(page.getByRole("heading", { name: "Tham quan không gian nhiều sản phẩm." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem từng sản phẩm" })).toHaveAttribute("href", "/products");
+  await expect(page.getByRole("link", { name: "Khám phá các không gian" })).toHaveAttribute("href", "/showrooms");
+  await expect(page.getByRole("heading", { name: "Một cách tự nhiên hơn để cảm nhận sản phẩm." })).toBeVisible();
 
-  await page.getByLabel("Tìm sản phẩm").fill("chair");
-  await page.getByRole("button", { name: "Tìm kiếm", exact: true }).click();
+  await page.getByLabel("Tìm trong các trải nghiệm").fill("chair");
+  await page.getByRole("button", { name: "Tìm cảm hứng", exact: true }).click();
   await expect(page).toHaveURL(/\/products\?q=chair$/);
   await expect(page.locator(".public-catalog-card")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Modern Chair" })).toBeVisible();
@@ -63,9 +63,7 @@ test("catalog product cards open a quick 3D preview modal", async ({ page }) => 
   await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?preview=chair$/);
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
-  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".public-product-quick-view .pv-left-panel")).toHaveCount(0);
-  await expect(page.locator(".public-product-quick-view .pv-info-panel")).toHaveCount(0);
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
   expect(configRequests.some((url) => url.endsWith("/api/products/chair/config"))).toBe(true);
 
   await page.keyboard.press("Escape");
@@ -81,7 +79,7 @@ test("quick preview preserves search params and can enter the full 3D viewer", a
   await page.locator(".public-products-card").filter({ hasText: "Modern Chair" }).locator(".public-products-card__link").click();
   await expect(page).toHaveURL(/\/products\?q=chair&preview=chair$/);
 
-  await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("link", { name: /full viewer|3D/ }).click();
+  await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("link", { name: "Mở trong trình xem đầy đủ" }).click();
   await expect(page).toHaveURL(/\/products\/chair\/view$/);
   await expect(page.locator(".public-product-viewer")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".public-product-viewer .pv-info-heading")).toContainText("Demo showroom product");
@@ -110,7 +108,7 @@ test("quick preview preserves search params and can enter the full 3D viewer", a
 test("direct quick preview URLs reopen the modal and close back to the catalog query", async ({ page }) => {
   await page.goto("/products?q=chair&preview=chair");
   await expect(page.getByRole("dialog", { name: /Modern Chair/ })).toBeVisible();
-  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("dialog", { name: /Modern Chair/ }).getByRole("button").click();
   await expect(page).toHaveURL(/\/products\?q=chair$/);
@@ -138,9 +136,9 @@ test("quick preview model-load errors provide a retry action", async ({
   const dialog = page.getByRole("dialog", { name: /Modern Chair/ });
   await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 30_000 });
 
-  await dialog.getByRole("button", { name: "Thử lại" }).click();
+  await dialog.getByRole("alert").getByRole("button", { name: "Thử lại" }).click();
   await expect.poll(() => modelAttempts, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
-  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".public-product-quick-view .public-product-viewer--quick-view-full")).toBeVisible({ timeout: 30_000 });
 });
 
 test("product detail remains available and leads into the full 3D viewer", async ({ page }) => {
