@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import dotenv from "dotenv";
+import { waitForBackendHealth } from "./lib/waitForBackendHealth.js";
 import { Client } from "pg";
 import { INTERIM_COORDINATION_CHECKSUM } from "../src/lib/assetCleanupMigrationPreflight.js";
 import { checkAssetCleanupMigrationState } from "./checkAssetCleanupMigrationState.js";
@@ -381,16 +382,12 @@ async function verifyBackendHealth(databaseName) {
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
   try {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const response = await fetch(`http://localhost:${port}/api/health`).catch(() => null);
-      if (response?.status === 200) return;
-      if (child.exitCode !== null) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    const diagnostic = output.trim().slice(-4000);
-    throw new Error(
-      `Backend did not become healthy after clean migration${diagnostic ? `:\n${diagnostic}` : ""}`,
-    );
+    const { elapsedMs } = await waitForBackendHealth({ url: `http://localhost:${port}/api/health`, child });
+    console.log(`[migrations] backend healthy after ${elapsedMs}ms`);
+  } catch (error) {
+    // Process timing/status are useful evidence; raw startup logs may contain
+    // connection strings or provider credentials and must not reach CI output.
+    throw new Error(`${error.message}; startupOutputBytes=${Buffer.byteLength(output)}`);
   } finally {
     if (child.exitCode === null) {
       child.kill();

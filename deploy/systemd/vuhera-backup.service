@@ -13,5 +13,5 @@ User=root
 Group=root
 UMask=0077
 ExecStart=/opt/vuhera/current/deploy/production/backup-db.sh
-ExecStartPost=/opt/vuhera/current/deploy/production/prune-backups.sh
 ExecStartPost=/opt/vuhera/current/deploy/production/upload-offsite-backup.sh
+ExecStartPost=/opt/vuhera/current/deploy/production/prune-backups.sh

@@ -77,6 +77,7 @@ def main() -> None:
     parser.add_argument("--source-sha256", required=True)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--weekly", action="store_true")
+    parser.add_argument("--apply-retention", action="store_true")
     args = parser.parse_args()
     if not args.archive.is_file():
         raise RuntimeError("encrypted archive is missing")
@@ -107,15 +108,16 @@ def main() -> None:
         "createdAt": now.isoformat(),
         "bucket": bucket,
         "uploaded": {"daily": archive_key, "weekly": weekly_key, "encryptedSha256": sha256(args.archive), "sourceSha256": args.source_sha256},
-        "retention": {"dailyKeep": 14, "weeklyKeep": 8, "deletionCandidates": candidates},
+        "retention": {"dailyKeep": 14, "weeklyKeep": 8, "deletionCandidates": candidates, "applied": args.apply_retention},
     }
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
     args.manifest.write_text(json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8")
     manifest_key = f"manifests/retention/{args.manifest.name}"
     client.upload_file(str(args.manifest), bucket, manifest_key, ExtraArgs={"ContentType": "application/json"})
-    for key in candidates:
+    deletions = candidates if args.apply_retention else []
+    for key in deletions:
         client.delete_object(Bucket=bucket, Key=key)
-    print(json.dumps({"uploaded": True, "daily": archive_key, "weekly": weekly_key is not None, "deleted": len(candidates), "manifest": manifest_key}))
+    print(json.dumps({"uploaded": True, "daily": archive_key, "weekly": weekly_key is not None, "deleted": len(deletions), "manifest": manifest_key}))
 
 
 if __name__ == "__main__":

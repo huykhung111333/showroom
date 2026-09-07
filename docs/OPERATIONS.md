@@ -92,6 +92,14 @@ Important groups:
 
 ## Health and release
 
+For PR #35 only, the release owner accepts a complete local
+`npm run release:verify` on the final unchanged commit in place of GitHub
+Actions, which cannot start because of account billing/spending limits.
+Retain the exact commit and complete gate output, followed by staging and
+production read-only smoke evidence. Do not change CI runners or the uptime
+monitor to bypass billing. Run only one gate at a time per worktree: Prisma
+generation shares files and the E2E harness shares its local database.
+
 - `GET /api/live`: process liveness; no external dependency.
 - `GET /api/ready`: database readiness; storage degradation does not remove the
   process from service.
@@ -143,12 +151,23 @@ root-owned `0600`; this avoids widening its access to the deploy account.
 isolated temporary database before dropping only that temporary database.
 `upload-offsite-backup.sh` encrypts the checksummed dump using the root-only
 recovery key's recipient certificate before uploading to the private R2 backup
-bucket. It retains 14 daily archives and eight Sunday ISO-week copies, writing a
-remote retention manifest before it deletes only candidates named in that
-manifest. `verify-offsite-backup-restore.sh` decrypts a downloaded encrypted
+bucket. It verifies the dump checksum before encryption. It keeps 14 daily
+archives and eight Sunday ISO-week copies; retention is dry-run by default and
+only deletes manifest candidates when `OFFSITE_BACKUP_APPLY_RETENTION=true`.
+The remote retention manifest is uploaded before any deletion. The upload runs
+before local pruning in `vuhera-backup.service`, so an upload failure preserves
+the local backup set. Release packaging requires all systemd-called backup and
+recovery scripts to retain their executable bit, LF line endings, a shebang and
+valid Bash syntax. `verify-offsite-backup-restore.sh` decrypts a downloaded encrypted
 archive and restores it into a disposable database. `vuhera-docker-maintenance.timer`
 prunes unused images/build cache older than 14 days weekly and never prunes
 volumes.
+
+During the first backup verification for this release, invoke backup, checksum,
+encrypted upload and disposable restore explicitly without pruning old backups.
+Keep offsite retention in dry-run mode and suppress the service's local prune
+step until a subsequent scheduled backup completes successfully with the newly
+deployed executable scripts. Only then enable the approved retention policy.
 
 ### VPS outbound-network recovery
 
@@ -320,7 +339,10 @@ PostgreSQL client tools on the host.
 
 ## Deployment sequence
 
-1. Review the diff and run `npm run release:verify` on an isolated local DB.
+1. Review the diff, run focused regression checks for the changed behavior,
+   then run `npm run release:verify` once on the final unchanged candidate on
+   an isolated local DB. Remote CI validates that same commit; do not repeat a
+   full gate unless the candidate changes or a check reports a failure.
 2. Back up the target database and prove restore into a disposable database.
 3. The VPS `deploy/production/deploy.sh` runs `npm run prisma:migrate:deploy`
    after the checksummed backup and before replacing API/frontend/worker
@@ -329,8 +351,8 @@ PostgreSQL client tools on the host.
 4. Deploy the versioned Compose release with verified environment values and
    CORS/cookie settings; deploy the asset Worker separately when it changes.
 5. Probe `/api/live`, `/api/ready`, and `/api/health` separately.
-6. Run read-only smoke. Run write smoke only on staging with explicit approval
-   and cleanup enabled.
+6. Run one read-only smoke in each deployed environment. Run write smoke only
+   on staging with explicit approval and cleanup enabled.
 7. Roll out account flags one dependency layer at a time and retain a rollback
    window. Disabling flags hides traffic without deleting additive account data.
 
@@ -1417,7 +1439,12 @@ overrides that duration). Do not work around this guard by invoking the script
 without its environment flag; use a separately named, explicitly approved
 production read-only procedure when production evidence is required.
 
-There is currently no isolated application staging backend. Do not point these
+The VPS has an isolated staging backend under `/opt/vuhera-staging`, with its
+own Compose project, database volume and environment file. Its current stack
+does not serve a frontend. Read-only inventory on 2026-09-07 found one published
+showroom and no published products; a product-detail smoke therefore needs
+approved real staging content, never demo writes or a production API fallback.
+Verify the live staging topology before each deployment. Do not point staging
 commands at production or bypass their guard. For editor/runtime releases, run
 the local full gate and accepted-device evidence first, perform the approved
 production read-only health/critical-flow check, and retain the prior artifact

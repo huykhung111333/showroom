@@ -6,8 +6,16 @@ the current contract is in `PROJECT.md`.
 ## P0 — Before staging or production confidence
 
 - Before integration, preserve the green local full-gate candidate in a clean
-  release branch and require remote CI; never infer push/deploy state from a
-  local checkout.
+  release branch and require remote CI, except for the owner-approved PR #35
+  billing exception documented in `OPERATIONS.md`; never infer push/deploy
+  state from a local checkout.
+- Verification is risk-based: each change runs its focused regression test and
+  the relevant build/lint check once. Run `npm run release:verify` once for the
+  final unchanged release candidate, then rely on remote CI for that same
+  commit. Re-run a full gate only when the candidate changes or evidence shows
+  a failure. One read-only smoke per environment after deployment is enough;
+  do not repeat broad suites merely as reassurance. Physical-device, restore,
+  security and real-user acceptance evidence remain mandatory where listed.
 - GitHub Actions monitor is operational on the dedicated non-root VPS
   `uptime-monitor` runner: it probes public live/ready, Worker and frontend
   endpoints every 15 minutes with three retries and a deduplicated owner-assigned

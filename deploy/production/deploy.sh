@@ -29,6 +29,13 @@ fi
 
 export RELEASE_TAG
 export VUHERA_ENV_FILE="${ENV_FILE}"
+for script in backup-db.sh prune-backups.sh upload-offsite-backup.sh verify-backup-restore.sh verify-offsite-backup-restore.sh rollback.sh collect-preview-evidence.sh; do
+  path="${RELEASE_DIR}/deploy/production/${script}"
+  [[ -f "${path}" && -x "${path}" ]] || { echo "Missing executable release script: ${script}" >&2; exit 1; }
+  [[ "$(head -c 2 "${path}")" == '#!' ]] || { echo "Missing script interpreter: ${script}" >&2; exit 1; }
+  if LC_ALL=C grep -q $'\r' "${path}"; then echo "CRLF in release script: ${script}" >&2; exit 1; fi
+  bash -n "${path}"
+done
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${RELEASE_DIR}/compose.production.yaml")
 PREVIOUS_RELEASE="$(readlink -f "${ROOT_DIR}/current" 2>/dev/null || true)"
 
