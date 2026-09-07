@@ -133,6 +133,28 @@ describe("redesigned public landing page", () => {
     assert.match(englishTranslations, /"productDetailCta": "Look closer"/);
   });
 
+  it("extends the landing page with concrete discovery paths", () => {
+    assert.ok(source.includes("public-landing-discovery"));
+    assert.ok(source.includes("public-landing-discovery__list"));
+    assert.ok(source.includes('to="/products"'));
+    assert.ok(source.includes('to="/showrooms"'));
+    assert.ok(source.includes('to="#landing-journey"'));
+    assert.ok(styles.includes(".public-site--landing .public-landing-discovery__list"));
+    assert.match(vietnameseTranslations, /"discoveryTitle": "Chọn cách bạn muốn khám phá"/);
+    assert.match(englishTranslations, /"discoveryTitle": "Choose how you want to explore"/);
+  });
+
+  it("keeps showroom cards aligned", () => {
+    assert.match(
+      styles,
+      /\.public-site--landing \.public-landing-showroom-mosaic\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/,
+    );
+    assert.match(
+      styles,
+      /\.public-site--landing \.public-landing-showroom-mosaic__cover\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*5/,
+    );
+  });
+
   it("labels Quick View metrics as illustrative demo data", () => {
     assert.match(source, /public-product-quick-view__details-disclaimer[\s\S]*?quickView\.demo\.disclaimer/);
     assert.match(vietnameseTranslations, /"disclaimer": "Các chỉ số bên dưới là dữ liệu minh hoạ/);

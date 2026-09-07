@@ -64,7 +64,11 @@ function ProductDetailPageContent({ productId }) {
   }
 
   const { product } = state;
-  const gallery = product.gallery ?? [];
+  const gallery = product.gallery?.length
+    ? product.gallery
+    : product.thumbnailUrl
+      ? [{ id: "thumbnail", url: product.thumbnailUrl, altText: product.name }]
+      : [];
 
   return (
     <section className="public-section public-page-intro pd-page">
