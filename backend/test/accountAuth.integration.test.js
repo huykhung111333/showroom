@@ -68,7 +68,7 @@ test("ACC-002: register never mints a session; it responds generically and does 
   const email = `customer-${randomUUID()}@example.com`;
   clearSentEmailLogForTests();
 
-  const registered = await register({ email: `  ${email.toUpperCase()} `, password: PASSWORD, displayName: " Customer " });
+  const registered = await register({ email: `  ${email.toUpperCase()} `, password: PASSWORD, displayName: " Customer ", returnTo: "/products/chair" });
   assert.equal(registered.status, 202);
   const body = await registered.json();
   assert.ok(body.message);
@@ -83,6 +83,7 @@ test("ACC-002: register never mints a session; it responds generically and does 
   const sent = getSentEmailLogForTests();
   const verificationEmail = sent.find((entry) => entry.to === email && entry.subject === "Verify your email");
   assert.ok(verificationEmail, "a verification email must be sent to a new registrant");
+  assert.equal(new URL(verificationEmail.text.match(/https?:\/\/\S+/)[0]).searchParams.get("returnTo"), "/products/chair");
 
   // Login works immediately — verification is not a gate.
   const login = await fetch(`${base}/account/auth/login`, {
@@ -199,17 +200,18 @@ test("ACC-003: forgot-password + reset-password revokes existing sessions and re
   assert.equal(meBeforeReset.status, 200);
 
   clearSentEmailLogForTests();
-  const forgot = (target) => fetch(`${base}/account/auth/forgot-password`, {
+  const forgot = (target, returnTo) => fetch(`${base}/account/auth/forgot-password`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: target }),
+    body: JSON.stringify({ email: target, returnTo }),
   });
-  const real = await forgot(email);
+  const real = await forgot(email, "/showrooms/studio");
   const unknown = await forgot(`unknown-${randomUUID()}@example.com`);
   assert.equal(real.status, unknown.status);
   assert.deepEqual(await real.json(), await unknown.json());
 
   const resetEmail = getSentEmailLogForTests().find((entry) => entry.to === email);
+  assert.equal(new URL(resetEmail.text.match(/https?:\/\/\S+/)[0]).searchParams.get("returnTo"), "/showrooms/studio");
   const token = extractToken(resetEmail.text.match(/https?:\/\/\S+/)[0]);
   const newPassword = "a-completely-different-password";
   const reset = await fetch(`${base}/account/auth/reset-password`, {

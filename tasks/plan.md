@@ -1,3 +1,151 @@
+# Current Implementation Plan: Customer Account Experience
+
+Status: proposed. This is the active execution plan; the older asset-cleanup plan below is retained as historical reference.
+
+## Objective
+
+Complete the full Customer account experience on the public showroom: discoverable sign-in, registration/recovery, profile, security, avatar, favorites, recent history, Google sign-in, reviews/comments and Community activity. Production has no Customers, so the implementation does not need account-data migration, legacy UI compatibility, phased per-user exposure or backwards-navigation preservation for existing users. New intent state still needs a small, secure contract.
+
+## Product decisions
+
+- Public browsing, catalog and 3D viewing remain anonymous and unrestricted.
+- Full-page auth remains the canonical flow for login, registration, recovery, Google callback, security, privacy and closure.
+- A compact login modal is used only to preserve context for Favorite, review and comment intents; it never stores credentials or draft content in URLs/database.
+- `returnTo` is always an internal allowlisted path and becomes the single path-restoration mechanism for password and Google auth. Only canonical public/account paths and an explicit bounded query allowlist are retained; `preview` and token-like query values are stripped before OAuth persistence.
+- Every feature is implemented in this plan. A production feature flag is enabled only after its listed external dependency passes; that is release validation, not feature removal.
+
+
+## Capability matrix and release gate
+
+| Capability | Initial production state | Dependency before enable | Rollback |
+|---|---|---|---|
+| Password login | enabled for approved accounts | session/CSRF smoke | disable entry or image rollback for code failure |
+| Registration/recovery | false until sender proof | verified domain, sender, real verification/reset delivery | set registration flag false |
+| Profile/library/history | enable only after account core smoke | owner-only/session/privacy tests | set the affected flag false |
+| Avatar | false initially | private-storage freeze executor, queue monitoring and staging cleanup/rollback proof | set avatar flag false; never delete objects ad hoc |
+| Google | false until callback evidence | exact credential/redirect, callback, PKCE/replay and cookie-isolation proof | set Google flag false |
+| Community | false until moderation evidence | email verification, moderation/report owner and rehearsal | set Community flag false |
+
+The live VPS environment and capability API are authoritative. Repository examples, historical Render configuration and documentation are not proof of the active provider state.
+
+## Task 1: Align effective capabilities and account prerequisites
+
+**Description:** Verify the production configuration, make its effective capability response deliberate, and establish the dependencies for every enabled account capability.
+
+**Acceptance criteria:**
+- The capability API matches the intended state for registration, Google, Community, profile/avatar, library and history.
+- Registration/recovery use a verified sender and production callback URL; Google has exact production credentials/redirect URI; Community has moderation ownership.
+- Canonical docs describe the actual state and release prerequisites.
+
+**Verification:** read-only runtime configuration/capability check; focused backend configuration tests; approved controlled external checks for email and Google.
+
+**Likely files:** production environment/runbook and the four canonical docs when state changes.
+
+## Task 2: Public account navigation and signed-in menu
+
+**Description:** Add an Account entry to the desktop header, mobile navigation and footer. Do not couple account discovery to the release-notes dialog. Render `Đăng nhập` for guests; render a labeled account menu for Customers with profile, security, favorites, recent history, community, privacy and logout where enabled.
+
+**Acceptance criteria:**
+- Every public route with public chrome exposes an accessible route to `/account/login`; full-screen viewers retain their existing Back link and are not given competing chrome.
+- The signed-in menu reflects capabilities without exposing disabled pages.
+- Desktop and 390px mobile layouts have keyboard focus, Escape and 44px touch targets.
+
+**Verification:** public-header/component tests, a11y checks, lint/build and desktop/mobile browser test.
+
+**Dependencies:** Task 1.
+
+**Likely files:** `frontend/src/public/PublicWebsite.jsx`, public styles/i18n, account-nav tests.
+
+## Task 3: Unified safe return path
+
+**Description:** Add one relative-path allowlist used by password login, registration/recovery completion, Google authorization and protected account routes. Remove the unconditional post-password-login redirect to `/account`.
+
+**Acceptance criteria:**
+- Product/showroom/account route → auth → completion returns to the original valid route. Full-screen viewer return behavior is explicitly limited to its existing Back link unless a viewer account action is added.
+- External, protocol-relative, malformed and `/admin` values fall back safely to `/account`.
+- Google and password login use equivalent return-path rules.
+
+**Verification:** route/parser unit tests; login/component tests; E2E return-path cases.
+
+**Dependencies:** Task 2.
+
+**Likely files:** `AppRoot.jsx`, `AccountApp.jsx`, account route/API helpers and tests.
+
+## Task 4: Full auth and account pages
+
+**Description:** Audit the existing password login, registration, verification, resend, recovery/reset, profile, avatar, security, privacy/export/closure, favorites and history pages; implement only identified gaps. Convert protected account-route dead ends into clear sign-in CTAs with `returnTo`.
+
+**Acceptance criteria:**
+- Each enabled route is reachable from the account menu and has a complete success/error/empty state.
+- Anonymous protected routes offer sign-in, never account data.
+- Session expiration returns to login and preserves the allowed destination.
+
+**Verification:** focused account unit/component tests; E2E registration → verify → login, recovery/reset, profile/avatar, export/closure and session-expiry flows.
+
+**Dependencies:** Task 3.
+
+**Likely files:** `frontend/src/account/*`, i18n and account tests.
+
+## Task 5: Contextual authentication and personal library
+
+**Description:** Keep the public page in place for account-dependent content actions. Guest Favorite, review and comment CTAs open an accessible login modal; successful login closes it and continues only a target-bound, short-lived intent. Favorite may continue once idempotently; review/comment restore an in-memory or sessionStorage draft and require an explicit second submit. Registration, Google and recovery leave the modal for their full pages with `returnTo`.
+
+**Acceptance criteria:**
+- Favorite is visible for guests but performs no anonymous read/write until user intent.
+- Product review and Showroom comment preserve form text across login where safe, then submit only after explicit confirmation.
+- Dialog has focus trap, Escape, restore-focus, accessible errors and no duplicate mutation under React StrictMode. Intent has TTL, target binding and cleanup on cancel/success; it never enters a URL, OAuth transaction or database.
+
+**Verification:** component/dialog tests; authenticated/anonymous E2E favorite, review and comment tests; CSRF/rate-limit regression tests.
+
+**Dependencies:** Tasks 3–4.
+
+**Likely files:** `FavoriteAction.jsx`, `CommunityPanel.jsx`, shared account-prompt component, public detail pages and tests.
+
+## Task 6: Google and Community controlled verification
+
+**Description:** Activate and validate the already-designed Google and Community functionality rather than replacing it.
+
+**Acceptance criteria:**
+- Google: real authorization-code callback, state/nonce/PKCE replay rejection, Customer/STAFF cookie isolation, explicit identity linking and closure reauthentication. Use separate password-linked and Google-only controlled identities; one account cannot prove both link and Google-only closure.
+- Community: verified Customer review/comment, edit/delete/report, SYSTEM_ADMIN moderation, public pagination/privacy and export/closure behavior.
+- Email verification and reset delivery work through the approved sender domain.
+
+**Verification:** backend integration tests and a controlled staging write run first. Production remains read-only unless the owner explicitly approves writes, exact records, retention/teardown and the resulting audit/tombstone policy; canonical documentation update follows verified state.
+
+**Dependencies:** Tasks 1–5 and explicit production test-account authorization.
+
+## Checkpoint A
+
+Run focused regressions for Tasks 2–5, frontend lint/build, backend auth/community tests and a local end-to-end account pass. Review security, accessibility and capability state before release candidate creation. Run `npm run release:verify` once on the final unchanged candidate before any staging deploy.
+
+## Task 7: Release and smoke
+
+- Build one immutable staging candidate after the final unchanged-candidate release gate; run the approved staging account navigation and write flows there.
+- Deploy the same verified candidate to production with unverified flags still false.
+- Run one production read-only smoke for guest entry, login page, return-path presentation, console/network and desktop/mobile. Do not create demo/customer/review/history data.
+- Enable a verified capability one flag at a time only after its controlled evidence is approved; smoke only the approved scope.
+- Disable the failing flag first for a capability issue; roll back the application image only for a code/release failure. Never down-migrate the database.
+
+## Explicitly removed because production has no users
+
+- Data migration/backfill for existing Customer sessions, profiles, favorites, history or identities.
+- Legacy navigation compatibility and old-route analytics migration.
+- Per-user rollout cohorts, account communication campaigns and staged percentage exposure.
+- Modal/action state compatibility with old frontend builds.
+- Customer-data preservation testing for a prior production population.
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Open redirect | Central allowlist and unit/E2E coverage. |
+| Unverified external auth/email rollout | Use controlled test account and do not enable the flag until evidence passes. |
+| Duplicate write after modal auth | One-shot intent token and explicit post-login confirmation for review/comment. |
+| Modal accessibility regression | Dialog focus, Escape, restore-focus and mobile keyboard coverage. |
+| Account UI exposes disabled capability | Capability-driven menu/routes plus server authorization as source of truth. |
+
+---
+
 # Implementation Plan: Controlled Asset Cleanup and Garbage Prevention
 
 Last updated: 2026-08-12. Status: the release owner authorized production R2/DB

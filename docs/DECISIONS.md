@@ -73,6 +73,12 @@ history.
   signed-read behavior passed there. Viewer rollout variables are Vite build-
   time, artifact-global switches, not a percentage or per-operator canary
   mechanism.
+- Production is currently a demo-only environment with no real users. This
+  permits bounded release and integration verification, but does not replace
+  evidence required for public exposure: real email and OAuth callbacks,
+  Community moderation and abuse handling, physical-device viewer validation,
+  derivative provenance, or backup-retention deletion. Enabling a capability
+  for demo verification is not approval to accept real-user traffic.
 - Draft snapshot is canonical working state; published snapshot is canonical
   public state. Relational fields are projections for query/index/join use.
 - Existing showrooms retain the `legacy-v1` lighting pipeline until an operator

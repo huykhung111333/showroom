@@ -642,7 +642,25 @@ async function serializePublishedProductCard(req, product) {
   const gallery = await serializePublishedGallery(req, serialized);
   return {
     ...serialized,
+    catalogMetadata: serializeCatalogMetadata(product.catalogMetadata),
     ...serializePublicProductVisual(req, product, gallery),
+  };
+}
+
+function serializeCatalogMetadata(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+  const number = (key) => Number.isInteger(value[key]) && value[key] >= 0 ? value[key] : null;
+  const text = (key) => typeof value[key] === "string" && value[key].trim() ? value[key].trim() : null;
+
+  return {
+    category: text("category"),
+    material: text("material"),
+    variantCount: number("variantCount"),
+    views: number("views"),
+    saves: number("saves"),
+    popularity: number("popularity"),
+    updatedAt: text("updatedAt"),
   };
 }
 

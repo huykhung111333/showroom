@@ -112,6 +112,10 @@ export default defineConfig({
         PROFILE_AVATAR_ENABLED: "true",
         ACCOUNT_LIBRARY_ENABLED: "true",
         ACCOUNT_HISTORY_ENABLED: "true",
+        // Keep the normal E2E baseline deterministic regardless of a
+        // developer's local .env. The Admin V2 gate test exercises the
+        // fail-closed V1 response; V2 behavior has focused backend coverage.
+        PREVIEW_V2_ENABLED: "false",
       },
       url: `${backendUrl}/api/health`,
       reuseExistingServer: false,
@@ -126,6 +130,9 @@ export default defineConfig({
         ...env,
         VITE_API_BASE_URL: backendUrl,
         VITE_E2E: "true",
+        // Exercise adaptive derivative selection in its dedicated viewer
+        // test without changing the production rollout default.
+        VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: "true",
       },
       url: frontendUrl,
       reuseExistingServer: false,

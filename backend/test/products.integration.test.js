@@ -164,6 +164,15 @@ test("public list prefers dedicated thumbnail asset when available", async () =>
         thumbnailAssetId: thumbnailAsset.id,
         status: "PUBLISHED",
         publishedAt: new Date(),
+        catalogMetadata: {
+          category: "Furniture / Lounge",
+          material: "Walnut and leather",
+          variantCount: 4,
+          views: 1284,
+          saves: 84,
+          popularity: 12,
+          updatedAt: "2026-08-30T08:20:00.000Z",
+        },
       },
     });
     await prisma.productPublishedConfig.create({
@@ -179,6 +188,15 @@ test("public list prefers dedicated thumbnail asset when available", async () =>
     assert.equal(result.response.status, 200);
     const product = result.body.data.find((item) => item.id === productId);
     assert.equal(product.thumbnailUrl, `http://cdn.example/storage/${thumbnailAsset.key}`);
+    assert.deepEqual(product.catalogMetadata, {
+      category: "Furniture / Lounge",
+      material: "Walnut and leather",
+      variantCount: 4,
+      views: 1284,
+      saves: 84,
+      popularity: 12,
+      updatedAt: "2026-08-30T08:20:00.000Z",
+    });
   } finally {
     await prisma.productPublishedConfig.deleteMany({ where: { productId } });
     await prisma.product.deleteMany({ where: { id: productId } });

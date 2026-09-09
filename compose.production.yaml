@@ -81,6 +81,7 @@ services:
         VITE_SENTRY_ENVIRONMENT: production
         VITE_SENTRY_RELEASE: ${RELEASE_TAG:?Production release tag is required}
         VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: ${VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED:-false}
+        VITE_SHOWROOM_STREAMING_ENABLED: ${VITE_SHOWROOM_STREAMING_ENABLED:-false}
     ports:
       - "127.0.0.1:8080:80"
     healthcheck:

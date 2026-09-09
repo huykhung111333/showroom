@@ -8,10 +8,11 @@ import {
   validateLoginForm,
   validateRegistrationForm,
 } from "./accountAuth.js";
+import { withReturnTo } from "./returnPath.js";
 
 const FIELD_ORDER = ["displayName", "email", "password", "confirmPassword"];
 
-export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticated, api }) {
+export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticated, api, returnTo = "/account" }) {
   const { t } = useTranslation("account");
   const isRegister = mode === "register";
   const [values, setValues] = useState({
@@ -52,11 +53,11 @@ export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticat
     setServerError(null);
     try {
       if (isRegister) {
-        await api.register(buildRegistrationPayload(values));
+        await api.register({ ...buildRegistrationPayload(values), returnTo });
         setRegistered(true);
       } else {
         const payload = await api.login(buildLoginPayload(values));
-        onAuthenticated(payload);
+        await onAuthenticated(payload);
       }
     } catch (error) {
       setServerError(authErrorKey(error, mode));
@@ -80,7 +81,7 @@ export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticat
           <h1 id="account-register-check-title">{t("register.checkEmailTitle")}</h1>
           <p>{t("register.checkEmailDescription")}</p>
         </header>
-        <a className="ui-button ui-button--primary ui-button--lg" href="/account/login">{t("register.checkEmailLoginLink")}</a>
+        <a className="ui-button ui-button--primary ui-button--lg" href={withReturnTo("/account/login", returnTo)}>{t("register.checkEmailLoginLink")}</a>
       </section>
     );
   }
@@ -116,7 +117,7 @@ export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticat
               <input type="checkbox" checked={values.rememberMe} onChange={(event) => setField("rememberMe", event.target.checked)} />
               <span>{t("login.rememberMe")}</span>
             </label>
-            <a href="/account/forgot-password">{t("login.forgotPassword")}</a>
+            <a href={withReturnTo("/account/forgot-password", returnTo)}>{t("login.forgotPassword")}</a>
           </div>
         )}
 
@@ -128,14 +129,14 @@ export function AccountAuthPage({ googleAuthEnabled = false, mode, onAuthenticat
       {googleAuthEnabled && (
         <div className="account-oauth">
           <span>{t("google.orContinueWith")}</span>
-          <a className="ui-button ui-button--secondary account-oauth-button" href={api.googleAuthorizationUrl("/account")}>
+          <a className="ui-button ui-button--secondary account-oauth-button" href={api.googleAuthorizationUrl(returnTo)}>
             {t("google.continue")}
           </a>
         </div>
       )}
       <p className="account-auth-switch">
         {t(`${mode}.switchPrompt`)}{" "}
-        <a href={isRegister ? "/account/login" : "/account/register"}>
+        <a href={withReturnTo(isRegister ? "/account/login" : "/account/register", returnTo)}>
           {t(`${mode}.switchAction`)}
         </a>
       </p>

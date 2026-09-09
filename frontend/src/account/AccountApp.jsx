@@ -13,19 +13,25 @@ import { CommunityActivityPage } from "./CommunityActivityPage.jsx";
 import { PrivacyPage } from "./PrivacyPage.jsx";
 import { accountApi } from "./accountApi.js";
 import { navigateAccount, parseAccountRoute } from "./accountRoutes.js";
+import { normalizeReturnTo, withReturnTo } from "./returnPath.js";
+import { consumeAccountIntentOfKind, readAccountIntent } from "./accountIntent.js";
+import { accountLibraryApi } from "./accountLibraryApi.js";
 import { applyProfilePreferences } from "./profilePreferences.js";
 import "./account.css";
 
 export default function AccountApp({ pathname }) {
   const { t, i18n } = useTranslation("account");
   const route = parseAccountRoute(pathname) ?? { kind: "not-found" };
+  const returnTo = normalizeReturnTo(new URLSearchParams(window.location.search).get("returnTo"));
+  const protectedReturnTo = normalizeReturnTo(window.location.pathname);
   useDocumentTitle({ pageTitle: t(`documentTitles.${route.kind}`) });
   const [boot, setBoot] = useState({ status: "loading", capabilities: null, me: null, error: null });
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     let active = true;
-    accountApi.boot()
+    const needsSessionProbe = route.kind === "home" || accountApi.hasCustomerSessionHint() || !["login", "register", "verify-email", "forgot-password", "reset-password", "not-found"].includes(route.kind);
+    accountApi.boot({ includeSession: needsSessionProbe })
       .then(async ({ capabilities, me }) => {
         if (me?.profile) await applyProfilePreferences(me.profile, { i18n });
         if (active) setBoot({ status: "ready", capabilities, me, error: null });
@@ -34,11 +40,21 @@ export default function AccountApp({ pathname }) {
         if (active) setBoot({ status: "error", capabilities: null, me: null, error });
       });
     return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- route changes are handled by authenticated navigation.
   }, [i18n]);
 
-  function handleAuthenticated(me) {
+  async function handleAuthenticated(me) {
     setBoot((current) => ({ ...current, status: "ready", me, error: null }));
-    navigateAccount("/account", { replace: true });
+    const intent = readAccountIntent();
+    if (intent?.kind === "favorite") {
+      try {
+        await accountLibraryApi.setFavorite(intent.targetType, intent.targetId, true);
+        consumeAccountIntentOfKind("favorite");
+      } catch {
+        // A failed write must never be represented as a completed favorite.
+      }
+    }
+    navigateAccount(intent?.returnTo || returnTo, { replace: true });
   }
 
   async function handleLogout() {
@@ -54,8 +70,8 @@ export default function AccountApp({ pathname }) {
 
   const handleSessionExpired = useCallback(function handleSessionExpired() {
     setBoot((current) => ({ ...current, me: null }));
-    navigateAccount("/account/login", { replace: true });
-  }, []);
+    navigateAccount(withReturnTo("/account/login", protectedReturnTo), { replace: true });
+  }, [protectedReturnTo]);
 
   const handleProfileUpdated = useCallback(function handleProfileUpdated(payload) {
     setBoot((current) => ({ ...current, me: payload }));
@@ -68,42 +84,42 @@ export default function AccountApp({ pathname }) {
     content = <AccountStatus error>{t(boot.error?.status === 403 ? "shell.staffSession" : "shell.loadError")}</AccountStatus>;
   } else if (route.kind === "register" && !boot.me) {
     content = boot.capabilities?.customerRegistrationEnabled
-      ? <AccountAuthPage api={accountApi} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} mode="register" onAuthenticated={handleAuthenticated} />
+      ? <AccountAuthPage api={accountApi} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} mode="register" onAuthenticated={handleAuthenticated} returnTo={returnTo} />
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "login" && !boot.me) {
-    content = <AccountAuthPage api={accountApi} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} mode="login" onAuthenticated={handleAuthenticated} />;
+    content = <AccountAuthPage api={accountApi} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} mode="login" onAuthenticated={handleAuthenticated} returnTo={returnTo} />;
   } else if (route.kind === "verify-email") {
     content = boot.capabilities?.customerRegistrationEnabled
-      ? <VerifyEmailPage api={accountApi} />
+      ? <VerifyEmailPage api={accountApi} returnTo={returnTo} />
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "forgot-password") {
     content = boot.capabilities?.customerRegistrationEnabled
-      ? <ForgotPasswordPage api={accountApi} />
+      ? <ForgotPasswordPage api={accountApi} returnTo={returnTo} />
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "reset-password") {
     content = boot.capabilities?.customerRegistrationEnabled
-      ? <ResetPasswordPage api={accountApi} />
+      ? <ResetPasswordPage api={accountApi} returnTo={returnTo} />
       : <AccountUnavailable title={t("register.unavailableTitle")} description={t("register.unavailableDescription")} />;
   } else if (route.kind === "profile" && boot.me && boot.capabilities?.accountProfileEnabled) {
     content = <ProfilePage initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
   } else if (route.kind === "profile" && !boot.me) {
-    content = <AccountUnavailable title={t("profile.sessionRequiredTitle")} description={t("profile.sessionRequiredDescription")} />;
+    content = <AccountUnavailable returnTo={protectedReturnTo} title={t("profile.sessionRequiredTitle")} description={t("profile.sessionRequiredDescription")} />;
   } else if (route.kind === "security" && boot.me && boot.capabilities?.accountProfileEnabled) {
     content = <SecurityPage authentication={boot.me?.authentication} csrfTokenProvider={accountApi.getCsrfToken} email={boot.me?.user?.email} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} onProfileUpdated={handleProfileUpdated} onSignedOut={handleSessionExpired} />;
   } else if (route.kind === "security" && !boot.me) {
-    content = <AccountUnavailable title={t("security.sessionRequiredTitle")} description={t("security.sessionRequiredDescription")} />;
+    content = <AccountUnavailable returnTo={protectedReturnTo} title={t("security.sessionRequiredTitle")} description={t("security.sessionRequiredDescription")} />;
   } else if (boot.me && ((route.kind === "favorites" && boot.capabilities?.accountLibraryEnabled) || (route.kind === "recently-viewed" && boot.capabilities?.accountHistoryEnabled))) {
     content = <PersonalLibraryPage mode={route.kind} onSessionExpired={handleSessionExpired} />;
   } else if (["favorites", "recently-viewed"].includes(route.kind) && !boot.me) {
-    content = <AccountUnavailable title={t("library.sessionRequiredTitle")} description={t("library.sessionRequiredDescription")} />;
+    content = <AccountUnavailable returnTo={protectedReturnTo} title={t("library.sessionRequiredTitle")} description={t("library.sessionRequiredDescription")} />;
   } else if (route.kind === "community" && boot.me && boot.capabilities?.customerCommunityEnabled) {
     content = <CommunityActivityPage onSessionExpired={handleSessionExpired} />;
   } else if (route.kind === "community" && !boot.me) {
-    content = <AccountUnavailable title={t("community.sessionRequiredTitle")} description={t("community.sessionRequiredDescription")} />;
+    content = <AccountUnavailable returnTo={protectedReturnTo} title={t("community.sessionRequiredTitle")} description={t("community.sessionRequiredDescription")} />;
   } else if (route.kind === "privacy" && boot.me && boot.capabilities?.accountProfileEnabled && boot.capabilities?.accountHistoryEnabled) {
     content = <PrivacyPage csrfTokenProvider={accountApi.getCsrfToken} googleAuthEnabled={Boolean(boot.capabilities?.customerGoogleAuthEnabled)} initialMe={boot.me} onProfileUpdated={handleProfileUpdated} onSessionExpired={handleSessionExpired} />;
   } else if (route.kind === "privacy" && !boot.me) {
-    content = <AccountUnavailable title={t("privacy.sessionRequiredTitle")} description={t("privacy.sessionRequiredDescription")} />;
+    content = <AccountUnavailable returnTo={protectedReturnTo} title={t("privacy.sessionRequiredTitle")} description={t("privacy.sessionRequiredDescription")} />;
   } else if (boot.me) {
     content = <SignedInHome capabilities={boot.capabilities} loggingOut={loggingOut} me={boot.me} onLogout={handleLogout} route={route} t={t} />;
   } else if (route.kind === "not-found") {
@@ -162,13 +178,13 @@ function SignedInHome({ capabilities, loggingOut, me, onLogout, route, t }) {
   );
 }
 
-function AccountUnavailable({ title, description }) {
+function AccountUnavailable({ title, description, returnTo = "/account" }) {
   const { t } = useTranslation("account");
   return (
     <section className="account-home">
       <h1>{title}</h1>
       <p>{description}</p>
-      <AccountLink className="ui-button ui-button--secondary ui-button--lg" href="/account/login">{t("notFound.signIn")}</AccountLink>
+      <AccountLink className="ui-button ui-button--secondary ui-button--lg" href={withReturnTo("/account/login", returnTo)}>{t("notFound.signIn")}</AccountLink>
     </section>
   );
 }

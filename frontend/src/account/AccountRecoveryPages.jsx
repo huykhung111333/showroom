@@ -3,13 +3,14 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/ui/Button";
 import { validateEmailOnlyForm, validateNewPasswordForm } from "./accountAuth.js";
+import { normalizeReturnTo, withReturnTo } from "./returnPath.js";
 
 function useTokenFromLocation() {
   const [token] = useState(() => new URLSearchParams(window.location.search).get("token"));
   return token;
 }
 
-export function VerifyEmailPage({ api }) {
+export function VerifyEmailPage({ api, returnTo = "/account" }) {
   const { t } = useTranslation("account");
   const token = useTokenFromLocation();
   const [status, setStatus] = useState(token ? "verifying" : "missing-token");
@@ -34,7 +35,7 @@ export function VerifyEmailPage({ api }) {
     if (errors.email) return;
     setResend((current) => ({ ...current, submitting: true, error: null }));
     try {
-      await api.resendVerification(resend.email.trim().toLowerCase());
+      await api.resendVerification(resend.email.trim().toLowerCase(), returnTo);
       setResend((current) => ({ ...current, submitting: false, sent: true }));
     } catch {
       setResend((current) => ({ ...current, submitting: false, error: "generic" }));
@@ -52,7 +53,7 @@ export function VerifyEmailPage({ api }) {
       {status === "success" && (
         <>
           <p role="status">{t("verifyEmail.success")}</p>
-          <a className="ui-button ui-button--primary ui-button--lg" href="/account/login">{t("verifyEmail.loginLink")}</a>
+          <a className="ui-button ui-button--primary ui-button--lg" href={withReturnTo("/account/login", returnTo)}>{t("verifyEmail.loginLink")}</a>
         </>
       )}
       {(status === "invalid" || status === "missing-token") && (
@@ -85,7 +86,7 @@ export function VerifyEmailPage({ api }) {
   );
 }
 
-export function ForgotPasswordPage({ api }) {
+export function ForgotPasswordPage({ api, returnTo = "/account" }) {
   const { t } = useTranslation("account");
   const [values, setValues] = useState({ email: "" });
   const [errors, setErrors] = useState({});
@@ -103,7 +104,7 @@ export function ForgotPasswordPage({ api }) {
     }
     setSubmitting(true);
     try {
-      await api.forgotPassword(values.email.trim().toLowerCase());
+      await api.forgotPassword(values.email.trim().toLowerCase(), returnTo);
     } finally {
       setSubmitting(false);
       // ACC-003: always show the same confirmation, whether or not the
@@ -120,7 +121,7 @@ export function ForgotPasswordPage({ api }) {
           <h1 id="account-forgot-password-title">{t("forgotPassword.title")}</h1>
         </header>
         <p role="status">{t("forgotPassword.sent")}</p>
-        <a href="/account/login">{t("forgotPassword.backToLogin")}</a>
+        <a href={withReturnTo("/account/login", returnTo)}>{t("forgotPassword.backToLogin")}</a>
       </section>
     );
   }
@@ -151,14 +152,17 @@ export function ForgotPasswordPage({ api }) {
           {t(submitting ? "forgotPassword.submitting" : "forgotPassword.submit")}
         </Button>
       </form>
-      <p className="account-auth-switch"><a href="/account/login">{t("forgotPassword.backToLogin")}</a></p>
+      <p className="account-auth-switch"><a href={withReturnTo("/account/login", returnTo)}>{t("forgotPassword.backToLogin")}</a></p>
     </section>
   );
 }
 
-export function ResetPasswordPage({ api }) {
+export function ResetPasswordPage({ api, returnTo = "/account" }) {
   const { t } = useTranslation("account");
   const token = useTokenFromLocation();
+  const resetReturnTo = normalizeReturnTo(new URLSearchParams(window.location.search).get("returnTo")) === "/account"
+    ? returnTo
+    : new URLSearchParams(window.location.search).get("returnTo");
   const [values, setValues] = useState({ newPassword: "" });
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -217,7 +221,7 @@ export function ResetPasswordPage({ api }) {
       {status === "success" && (
         <>
           <p role="status">{t("resetPassword.success")}</p>
-          <a className="ui-button ui-button--primary ui-button--lg" href="/account/login">{t("resetPassword.loginLink")}</a>
+          <a className="ui-button ui-button--primary ui-button--lg" href={withReturnTo("/account/login", resetReturnTo)}>{t("resetPassword.loginLink")}</a>
         </>
       )}
       {(status === "invalid" || status === "missing-token") && (

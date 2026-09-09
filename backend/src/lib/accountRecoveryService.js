@@ -4,6 +4,7 @@ import { consumeAccountToken, issueAccountToken } from "./accountTokenService.js
 import { sendAccountAlreadyExistsNotice, sendPasswordResetEmail, sendVerificationEmail } from "./emailService.js";
 import { recordAuditEvent } from "./audit.js";
 import { captureBackgroundException } from "./monitoring.js";
+import { normalizeReturnPath } from "./returnPath.js";
 
 /**
  * A broken email provider (rate limit, unverified sending domain, network
@@ -31,12 +32,20 @@ function parsePositiveInteger(value, fallback) {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function buildVerifyEmailUrl(token) {
-  return `${FRONTEND_BASE_URL}/account/verify-email?token=${encodeURIComponent(token)}`;
+function buildVerifyEmailUrl(token, returnTo) {
+  return buildAccountTokenUrl("verify-email", token, returnTo);
 }
 
-function buildResetPasswordUrl(token) {
-  return `${FRONTEND_BASE_URL}/account/reset-password?token=${encodeURIComponent(token)}`;
+function buildResetPasswordUrl(token, returnTo) {
+  return buildAccountTokenUrl("reset-password", token, returnTo);
+}
+
+function buildAccountTokenUrl(route, token, returnTo) {
+  const url = new URL(`${FRONTEND_BASE_URL}/account/${route}`);
+  url.searchParams.set("token", token);
+  const normalizedReturnTo = normalizeReturnPath(returnTo);
+  if (normalizedReturnTo !== "/account") url.searchParams.set("returnTo", normalizedReturnTo);
+  return url.toString();
 }
 
 /**
@@ -47,7 +56,7 @@ function buildResetPasswordUrl(token) {
  * requester into someone else's existing account, or the absence of a
  * session on the "already exists" path would itself leak which case ran).
  */
-export async function registerCustomerOrNotifyExisting({ email, password, displayName }, context, client = prisma) {
+export async function registerCustomerOrNotifyExisting({ email, password, displayName, returnTo }, context, client = prisma) {
   const normalizedEmail = email.trim().toLowerCase();
   const existing = await client.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } });
 
@@ -81,7 +90,7 @@ export async function registerCustomerOrNotifyExisting({ email, password, displa
     },
   });
   const token = await issueAccountToken(user.id, "EMAIL_VERIFICATION", EMAIL_VERIFICATION_TOKEN_TTL_MS, client);
-  await sendEmailBestEffort(() => sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token) }), "verification_on_register");
+  await sendEmailBestEffort(() => sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token, returnTo) }), "verification_on_register");
   await recordAuditEvent({
     action: "auth.register",
     targetType: "User",
@@ -127,7 +136,7 @@ export async function verifyEmailWithToken(rawToken, context, client = prisma) {
 }
 
 /** Always audited; the HTTP layer must respond identically regardless of eligibility (ACC-002). */
-export async function resendVerificationEmail(email, context, client = prisma) {
+export async function resendVerificationEmail({ email, returnTo }, context, client = prisma) {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await client.user.findUnique({
     where: { email: normalizedEmail },
@@ -136,7 +145,7 @@ export async function resendVerificationEmail(email, context, client = prisma) {
   const eligible = Boolean(user) && user.accountType === "CUSTOMER" && !user.emailVerifiedAt;
   if (eligible) {
     const token = await issueAccountToken(user.id, "EMAIL_VERIFICATION", EMAIL_VERIFICATION_TOKEN_TTL_MS, client);
-    await sendEmailBestEffort(() => sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token) }), "verification_on_resend");
+    await sendEmailBestEffort(() => sendVerificationEmail({ to: normalizedEmail, verifyUrl: buildVerifyEmailUrl(token, returnTo) }), "verification_on_resend");
   }
   await recordAuditEvent({
     action: "auth.resend_verification",
@@ -151,7 +160,7 @@ export async function resendVerificationEmail(email, context, client = prisma) {
 }
 
 /** Always audited; the HTTP layer must respond identically regardless of eligibility (ACC-003). */
-export async function requestPasswordReset(email, context, client = prisma) {
+export async function requestPasswordReset({ email, returnTo }, context, client = prisma) {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await client.user.findUnique({
     where: { email: normalizedEmail },
@@ -160,7 +169,7 @@ export async function requestPasswordReset(email, context, client = prisma) {
   const eligible = Boolean(user) && user.accountType === "CUSTOMER" && user.status !== "DISABLED" && Boolean(user.passwordHash);
   if (eligible) {
     const token = await issueAccountToken(user.id, "PASSWORD_RESET", PASSWORD_RESET_TOKEN_TTL_MS, client);
-    await sendEmailBestEffort(() => sendPasswordResetEmail({ to: normalizedEmail, resetUrl: buildResetPasswordUrl(token) }), "password_reset");
+    await sendEmailBestEffort(() => sendPasswordResetEmail({ to: normalizedEmail, resetUrl: buildResetPasswordUrl(token, returnTo) }), "password_reset");
   }
   await recordAuditEvent({
     action: "auth.request_password_reset",

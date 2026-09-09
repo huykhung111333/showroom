@@ -12,7 +12,7 @@ describe("public favorite account client", () => {
       authApi: { loadCapabilities: async () => ({ accountLibraryEnabled: false }), getCsrfToken: () => null },
       fetchImpl: async () => { writes += 1; throw new Error("must not fetch library"); },
     });
-    assert.deepEqual(await api.loadFavoriteState("PRODUCT", "product-1"), { available: false, favorite: false });
+    assert.deepEqual(await api.loadFavoriteState("PRODUCT", "product-1"), { status: "disabled", available: false, favorite: false });
     assert.equal(writes, 0);
   });
 
@@ -33,7 +33,7 @@ describe("public favorite account client", () => {
         return jsonResponse({ data: offset ? [{ targetId: "target-101" }] : [], pagination: { limit: 100, offset, total: 101 } });
       },
     });
-    assert.deepEqual(await api.loadFavoriteState("SHOWROOM", "target-101"), { available: true, favorite: true });
+    assert.deepEqual(await api.loadFavoriteState("SHOWROOM", "target-101"), { status: "ready", available: true, favorite: true });
     await api.setFavorite("SHOWROOM", "target-101", true);
     await api.setFavorite("SHOWROOM", "target-101", false);
     assert.deepEqual(calls.slice(-2).map(({ options }) => options.method), ["PUT", "DELETE"]);
@@ -88,7 +88,7 @@ describe("public favorite account client", () => {
     assert.equal(authReads, 0);
   });
 
-  it("does not probe customer auth while loading anonymous favorite state", async () => {
+  it("reads the public capability but does not probe customer auth for an anonymous favorite", async () => {
     let capabilityReads = 0;
     let authReads = 0;
     const api = createAccountLibraryApi({
@@ -103,10 +103,11 @@ describe("public favorite account client", () => {
     });
 
     assert.deepEqual(await api.loadFavoriteState("PRODUCT", "product-1"), {
+      status: "guest",
       available: false,
       favorite: false,
     });
-    assert.equal(capabilityReads, 0);
+    assert.equal(capabilityReads, 1);
     assert.equal(authReads, 0);
   });
 
