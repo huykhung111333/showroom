@@ -8,6 +8,7 @@ export const customerRegisterSchema = z
     email,
     password: passwordSchema,
     displayName: z.string().trim().min(1).max(200),
+    returnTo: z.string().trim().max(2_000).optional(),
   })
   .strict();
 
@@ -20,8 +21,9 @@ export const customerLoginSchema = z
   .strict();
 
 const accountToken = z.string().trim().min(1).max(500);
+const returnTo = z.string().trim().max(2_000).optional();
 
-export const emailOnlySchema = z.object({ email }).strict();
+export const emailOnlySchema = z.object({ email, returnTo }).strict();
 
 export const verifyEmailSchema = z.object({ token: accountToken }).strict();
 

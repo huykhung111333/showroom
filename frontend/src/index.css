@@ -1063,6 +1063,36 @@ a {
   }
 }
 
+/* Customer account discovery stays in the public chrome; viewer routes do not
+   render this header. The native disclosure keeps keyboard and Escape support
+   without a second JavaScript menu state machine. */
+.public-account-link,
+.public-account-menu > summary,
+.public-account-menu__items :is(a, button) {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--public-ink);
+  font: 700 .78rem/1 var(--sans);
+  letter-spacing: .04em;
+  text-decoration: none;
+}
+.public-account-menu { position: relative; }
+.public-account-menu > summary { cursor: pointer; list-style: none; }
+.public-account-menu > summary::-webkit-details-marker { display: none; }
+.public-account-menu__items { position: absolute; right: 0; z-index: 50; display: grid; min-width: 12rem; padding: .4rem; border: 1px solid var(--public-line); background: var(--public-surface); box-shadow: 0 .75rem 2rem rgba(0, 0, 0, .14); }
+.public-account-menu__items :is(a, button) { justify-content: flex-start; padding: 0 .7rem; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.public-account-menu__items :is(a, button):hover { background: color-mix(in srgb, var(--public-ink) 8%, transparent); }
+.account-prompt-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, .56); }
+.account-prompt-dialog { width: min(100%, 28rem); padding: 1.5rem; border: 1px solid var(--public-line); background: var(--public-surface); box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, .24); }
+.account-prompt-dialog h2, .account-prompt-dialog p { margin: 0; color: var(--public-ink); }
+.account-prompt-dialog p { margin-top: .75rem; color: var(--public-muted-ink); }
+.account-prompt-dialog > div { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }
+.account-prompt-dialog button { min-width: 44px; min-height: 44px; border: 1px solid var(--public-line); background: transparent; color: var(--public-ink); cursor: pointer; }
+@media (max-width: 640px) {
+  .public-account-link, .public-account-menu > summary { min-width: 44px; justify-content: center; }
+}
+
 /* ── Studio vignette overlay ───────────────────────────────────────── */
 
 .studio-vignette {

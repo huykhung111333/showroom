@@ -1,5 +1,6 @@
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 const CUSTOMER_SESSION_HINT_KEY = "showroom.customerSession";
+export const CUSTOMER_SESSION_CHANGED_EVENT = "showroom:customer-session-changed";
 
 export class AccountApiError extends Error {
   constructor(message, { status, details, requestId } = {}) {
@@ -17,6 +18,7 @@ export function createAccountApi({
   storage = globalThis.localStorage,
 } = {}) {
   let csrfToken = null;
+  let customerSessionHint = false;
 
   async function request(path, options = {}) {
     if (!baseUrl) throw new AccountApiError("VITE_API_BASE_URL is not configured.");
@@ -83,19 +85,23 @@ export function createAccountApi({
   }
 
   function setCustomerSessionHint(active) {
+    let wasActive = customerSessionHint;
     try {
-      if (active) storage?.setItem(CUSTOMER_SESSION_HINT_KEY, "1");
-      else storage?.removeItem(CUSTOMER_SESSION_HINT_KEY);
+      wasActive = storage?.getItem(CUSTOMER_SESSION_HINT_KEY) === "1";
+      if (wasActive !== active && active) storage?.setItem(CUSTOMER_SESSION_HINT_KEY, "1");
+      else if (wasActive !== active) storage?.removeItem(CUSTOMER_SESSION_HINT_KEY);
     } catch {
       // Storage may be unavailable in private browsing; backend auth remains authoritative.
     }
+    customerSessionHint = active;
+    if (wasActive !== active) globalThis.dispatchEvent?.(new Event(CUSTOMER_SESSION_CHANGED_EVENT));
   }
 
   function hasCustomerSessionHint() {
     try {
-      return storage?.getItem(CUSTOMER_SESSION_HINT_KEY) === "1";
+      return storage?.getItem(CUSTOMER_SESSION_HINT_KEY) === "1" || customerSessionHint;
     } catch {
-      return false;
+      return customerSessionHint;
     }
   }
 
@@ -114,9 +120,9 @@ export function createAccountApi({
   }
 
   return {
-    async boot() {
+    async boot({ includeSession = true } = {}) {
       const capabilities = await request("/account/capabilities");
-      const me = await fetchMe();
+      const me = includeSession ? await fetchMe() : null;
       return { capabilities, me };
     },
     loadCapabilities: () => request("/account/capabilities"),
@@ -143,13 +149,13 @@ export function createAccountApi({
       method: "POST",
       body: JSON.stringify({ token }),
     }),
-    resendVerification: (email) => request("/account/auth/resend-verification", {
+    resendVerification: (email, returnTo) => request("/account/auth/resend-verification", {
       method: "POST",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, returnTo }),
     }),
-    forgotPassword: (email) => request("/account/auth/forgot-password", {
+    forgotPassword: (email, returnTo) => request("/account/auth/forgot-password", {
       method: "POST",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, returnTo }),
     }),
     resetPassword: (token, newPassword) => request("/account/auth/reset-password", {
       method: "POST",

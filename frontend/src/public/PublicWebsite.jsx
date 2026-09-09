@@ -59,8 +59,9 @@ import { fetchPublishedProductConfig, fetchPublishedProducts, fetchPublishedRele
 import { PUBLIC_DOCUMENT_TITLE_KEYS } from "./publicDocumentTitles.js";
 import { selectLandingShowrooms, showroomEnterHref } from "./landingShowrooms.js";
 import { useDocumentMeta } from "./useDocumentMeta.js";
-import { ReleaseNotesDialog } from "../release-notes/ReleaseNotesDialog.jsx";
+const ReleaseNotesDialog = lazy(() => import("../release-notes/ReleaseNotesDialog.jsx").then((m) => ({ default: m.ReleaseNotesDialog })));
 import { getUnseenReleaseNoteIds, markReleaseNotesSeen } from "../release-notes/releaseNoteVisibility.js";
+import { PublicAccountNav } from "./components/PublicAccountNav.jsx";
 
 export default function PublicWebsite() {
   return (
@@ -136,6 +137,7 @@ function PublicFooter() {
           <Link to="/">{t("nav.home")}</Link>
           <Link to="/products">{t("nav.products")}</Link>
           <Link to="/showrooms">{t("nav.showrooms")}</Link>
+          <Link to="/account/login">{t("nav.account")}</Link>
         </nav>
         <section className="public-footer__studio">
           <h2 className="public-footer__heading">{t("footer.studioLabel")}</h2>
@@ -239,6 +241,10 @@ function PublicHeader() {
           {t("nav.showrooms")}
         </NavLink>
       </nav>
+      <PublicAccountNav labels={{
+        account: t("nav.account"), login: t("nav.login"), profile: t("nav.profile"), security: t("nav.security"),
+        favorites: t("nav.favorites"), history: t("nav.history"), community: t("nav.community"), privacy: t("nav.privacy"), logout: t("nav.logout"),
+      }} />
       <LanguageSwitcher />
     </header>
   );
@@ -278,25 +284,27 @@ function LandingPage() {
 
   return (
     <div className="public-landing">
-      <ReleaseNotesDialog
-        labels={{
-          eyebrow: t("releaseNotes.eyebrow"),
-          title: t("releaseNotes.title"),
-          latest: t("releaseNotes.latest"),
-          history: t("releaseNotes.history"),
-          showHistory: t("releaseNotes.showHistory", { count: Math.max(releaseNotesState.notes.length - 1, 0) }),
-          hideHistory: t("releaseNotes.hideHistory"),
-          close: t("releaseNotes.close"),
-          acknowledge: t("releaseNotes.acknowledge"),
-        }}
-        notes={releaseNotesState.notes}
-        onClose={() => {
-          markReleaseNotesSeen(releaseNotesState.notes.map((note) => note.id));
-          setReleaseNotesDismissed(true);
-        }}
-        open={releaseNotesOpen}
-      />
-      <section className="public-landing-hero">
+      {releaseNotesOpen ? <Suspense fallback={null}>
+        <ReleaseNotesDialog
+          labels={{
+            eyebrow: t("releaseNotes.eyebrow"),
+            title: t("releaseNotes.title"),
+            latest: t("releaseNotes.latest"),
+            history: t("releaseNotes.history"),
+            showHistory: t("releaseNotes.showHistory", { count: Math.max(releaseNotesState.notes.length - 1, 0) }),
+            hideHistory: t("releaseNotes.hideHistory"),
+            close: t("releaseNotes.close"),
+            acknowledge: t("releaseNotes.acknowledge"),
+          }}
+          notes={releaseNotesState.notes}
+          onClose={() => {
+            markReleaseNotesSeen(releaseNotesState.notes.map((note) => note.id));
+            setReleaseNotesDismissed(true);
+          }}
+          open
+        />
+
+      </Suspense> : null}      <section className="public-landing-hero">
         <span className="public-landing-hero-index" aria-hidden="true">
           {String(resolvedHeroIndex + 1).padStart(2, "0")} / {String(Math.max(heroSlides.length, 1)).padStart(2, "0")}
         </span>

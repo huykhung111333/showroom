@@ -98,6 +98,14 @@ Implemented and covered in the current checkout:
   submit, stale detection, approve/reject/cancel, and controlled override.
 - CUSTOMER registration/login and shared profile, private avatar lifecycle,
   password/session security, favorites, recent history, and privacy controls.
+  Public chrome exposes Account without adding competing controls to full-screen
+  viewers. Customer authentication uses one allowlisted relative `returnTo`
+  contract for password and Google flows; external/admin/preview/token-bearing
+  destinations fall back to `/account`. Guest favorite/review/comment actions
+  use an accessible password-login prompt with a short, target-bound
+  sessionStorage intent. Favorite continuation is idempotent; review/comment
+  drafts are restored only for explicit resubmission and never enter URLs,
+  OAuth transactions, or the database.
   Avatar normalization writes to a server-only random final key using
   no-clobber and byte-for-byte readback; it never promotes from a key that a
   still-live client capability can overwrite. Staging cleanup waits for upload

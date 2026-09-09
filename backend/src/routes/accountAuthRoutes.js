@@ -109,7 +109,7 @@ export function createAccountAuthRouter(config) {
     validateBody(emailOnlySchema),
     resendVerificationLimiter,
     asyncHandler(async (req, res) => {
-      await resendVerificationEmail(req.validatedBody.email, requestContext(req));
+      await resendVerificationEmail(req.validatedBody, requestContext(req));
       res.status(202).json({ message: "If this email needs verification, check your inbox." });
     }),
   );
@@ -123,7 +123,7 @@ export function createAccountAuthRouter(config) {
     forgotPasswordIpLimiter,
     forgotPasswordEmailLimiter,
     asyncHandler(async (req, res) => {
-      await requestPasswordReset(req.validatedBody.email, requestContext(req));
+      await requestPasswordReset(req.validatedBody, requestContext(req));
       res.status(202).json({ message: "If this email has an account, check your inbox for a reset link." });
     }),
   );

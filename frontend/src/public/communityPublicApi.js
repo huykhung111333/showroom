@@ -29,6 +29,11 @@ export function createPublicCommunityApi({
     return customer;
   }
 
+  function setCustomer(nextCustomer) {
+    customer = nextCustomer?.user?.accountType === "CUSTOMER" ? nextCustomer : null;
+    return customer;
+  }
+
   function descriptorFor(kind) {
     const descriptor = COLLECTIONS[kind];
     if (!descriptor) throw new TypeError("Unknown community collection");
@@ -73,6 +78,7 @@ export function createPublicCommunityApi({
 
   return {
     getAvailability,
+    setCustomer,
     async list(kind, targetId, { limit = 12, cursor, signal } = {}) {
       const descriptor = descriptorFor(kind);
       const params = new URLSearchParams({ limit: String(limit) });

@@ -1,3 +1,17 @@
+# Current Todo: Customer Account Experience
+
+- [ ] Verify and deliberately set production account capability configuration and external prerequisites.
+- [ ] Add public desktop/mobile/footer Account entry and capability-driven signed-in menu.
+- [ ] Implement one safe `returnTo` contract for password and Google auth.
+- [ ] Complete full-page registration, verification, recovery, profile, avatar, security, privacy, favorites and history flows.
+- [ ] Add accessible login modal for Favorite, review and comment intents with safe one-time continuation.
+- [ ] Verify email, Google and Community write flows in staging; obtain explicit authorization before any production write smoke.
+- [ ] Run focused regressions, lint/build and the final unchanged-candidate release gate before staging deploy.
+- [ ] Deploy immutable staging and production candidates; run one controlled account smoke in each environment.
+- [ ] Update canonical docs with verified capability state and operating procedure.
+
+---
+
 # Controlled Asset Cleanup Todo
 
 Last updated: 2026-08-12. Production cleanup, content rebuild, Internet asset

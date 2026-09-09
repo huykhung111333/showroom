@@ -31,24 +31,21 @@ export function createAccountLibraryApi({
   }
 
   async function loadFavoriteState(targetType, targetId, options = {}) {
-    // Anonymous public pages must not probe an endpoint that intentionally
-    // answers 401. The cookie-backed auth check remains authoritative whenever
-    // the local hint says a customer session may exist.
-    if (authApi.hasCustomerSessionHint?.() === false) {
-      return { available: false, favorite: false };
-    }
     const capabilities = await authApi.loadCapabilities();
-    if (!capabilities.accountLibraryEnabled) return { available: false, favorite: false };
+    if (!capabilities.accountLibraryEnabled) return { status: "disabled", available: false, favorite: false };
+    // Capability reads are public. The cookie-backed auth check remains
+    // authoritative whenever the local hint says a customer session may exist.
+    if (authApi.hasCustomerSessionHint?.() === false) return { status: "guest", available: false, favorite: false };
     const me = await authApi.fetchMe();
-    if (!me) return { available: false, favorite: false };
+    if (!me) return { status: "guest", available: false, favorite: false };
     let offset = 0;
     do {
       const page = await request(`/favorites?targetType=${targetType}&limit=100&offset=${offset}`, options);
-      if (page.data.some((item) => item.targetId === targetId)) return { available: true, favorite: true };
+      if (page.data.some((item) => item.targetId === targetId)) return { status: "ready", available: true, favorite: true };
       offset += page.pagination.limit;
       if (offset >= page.pagination.total || offset > 10_000) break;
     } while (!options.signal?.aborted);
-    return { available: true, favorite: false };
+    return { status: "ready", available: true, favorite: false };
   }
 
   async function recordRecentView(targetType, targetId, options = {}) {

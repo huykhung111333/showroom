@@ -16,6 +16,15 @@
   "nav": {
     "mainNavigation": "Điều hướng chính",
     "skipToContent": "Bỏ qua đến nội dung chính",
+    "account": "Tài khoản",
+    "login": "Đăng nhập",
+    "profile": "Hồ sơ",
+    "security": "Bảo mật",
+    "favorites": "Yêu thích",
+    "history": "Đã xem gần đây",
+    "community": "Cộng đồng",
+    "privacy": "Quyền riêng tư",
+    "logout": "Đăng xuất",
     "home": "Trang chủ",
     "products": "Sản phẩm",
     "showrooms": "Showroom"

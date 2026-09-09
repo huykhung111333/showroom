@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "reviewedOn": "2026-09-04",
+  "reviewedOn": "2026-09-09",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
@@ -9,7 +9,9 @@
     {
       "workspace": "backend",
       "package": "@prisma/config",
-      "advisoryIds": ["npm:1145093"],
+      "advisoryIds": [
+        "npm:1145093"
+      ],
       "range": "6.13.0-dev.1 - 8.1.0-dev.4",
       "severity": "high",
       "auditScope": "production",
@@ -23,7 +25,9 @@
     {
       "workspace": "backend",
       "package": "deepmerge-ts",
-      "advisoryIds": ["npm:1145093"],
+      "advisoryIds": [
+        "npm:1145093"
+      ],
       "range": "<8.0.0",
       "severity": "high",
       "auditScope": "production",
@@ -37,7 +41,9 @@
     {
       "workspace": "backend",
       "package": "prisma",
-      "advisoryIds": ["npm:1145093"],
+      "advisoryIds": [
+        "npm:1145093"
+      ],
       "range": "6.13.0-dev.1 - 8.1.0-dev.4",
       "severity": "high",
       "auditScope": "production",
@@ -47,6 +53,48 @@
       "rationale": "npm audit classifies the peer dependency as production-reachable although it is used only by out-of-process generate, migrate, and Studio commands.",
       "mitigation": "Keep Prisma CLI out of server runtime, re-check on every Prisma upgrade, and remove when a patched compatible Prisma release is available.",
       "expiresOn": "2026-10-23"
+    },
+    {
+      "severity": "high",
+      "range": "<=0.0.0-fec45ed61 || >=4.20250508.3",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "workspace": "workers/asset-proxy",
+      "rationale": "npm audit reports the transitive image-processing advisory in the development-only local Worker emulator.",
+      "package": "miniflare",
+      "reachability": "Loaded only by Wrangler local development and test tooling; the deployed asset-proxy Worker bundle does not import Miniflare.",
+      "owner": "huykhung111333 (release owner)",
+      "advisoryIds": [
+        "npm:1193725"
+      ]
+    },
+    {
+      "severity": "high",
+      "range": "<0.35.4",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "workspace": "workers/asset-proxy",
+      "rationale": "npm audit reports libheif exposure in the development-only emulator dependency tree.",
+      "package": "sharp",
+      "reachability": "Transitive dependency of Miniflare used only by Wrangler development and test tooling; it is absent from the deployed Worker bundle.",
+      "owner": "huykhung111333 (release owner)",
+      "advisoryIds": [
+        "npm:1193725"
+      ]
+    },
+    {
+      "severity": "high",
+      "range": "<=0.0.0-7ae5dd357 || >=4.16.0",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "workspace": "workers/asset-proxy",
+      "rationale": "npm audit inherits the development-only Miniflare advisory through Wrangler.",
+      "package": "wrangler",
+      "reachability": "Wrangler is a devDependency used for local emulation and deployment commands, never imported by the deployed Worker runtime.",
+      "owner": "huykhung111333 (release owner)",
+      "advisoryIds": [
+        "npm:1193725"
+      ]
     }
   ]
 }

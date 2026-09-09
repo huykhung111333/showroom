@@ -3,6 +3,9 @@ import { OAuth2Client } from "google-auth-library";
 import { ApiError } from "../middleware/errors.js";
 import prisma from "./prisma.js";
 import { assertGoogleSubjectAvailable } from "./googleIdentityTombstoneService.js";
+import { normalizeReturnPath } from "./returnPath.js";
+
+export { normalizeReturnPath } from "./returnPath.js";
 
 export const GOOGLE_OAUTH_COOKIE_NAME = "showroom_google_oauth";
 const GOOGLE_PROVIDER = "GOOGLE";
@@ -216,12 +219,6 @@ export async function linkGoogleIdentity({ userId, identity, config, client = pr
       throw new ApiError(409, "This Google account is already linked to another customer.");
     }
   });
-}
-
-export function normalizeReturnPath(value) {
-  const path = typeof value === "string" ? value.trim() : "";
-  if (path === "/" || path === "/account" || path.startsWith("/account/")) return path;
-  return "/account";
 }
 
 function parsePurpose(value) {

@@ -16,6 +16,15 @@
   "nav": {
     "mainNavigation": "Main navigation",
     "skipToContent": "Skip to main content",
+    "account": "Account",
+    "login": "Sign in",
+    "profile": "Profile",
+    "security": "Security",
+    "favorites": "Favorites",
+    "history": "Recently viewed",
+    "community": "Community",
+    "privacy": "Privacy",
+    "logout": "Sign out",
     "home": "Home",
     "products": "Products",
     "showrooms": "Showrooms"
