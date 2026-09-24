@@ -113,6 +113,12 @@ history.
   visual placement. The grounding query runs only after model, room or
   transform changes and reuses the private collision raycast, so it cannot
   capture product/hotspot pointer events or persist runtime raycast results.
+- Product snapshot v9 keeps visible backdrop presentation separate from HDR
+  environment identity. `backgroundConfig.mode = solid` accepts only a HEX
+  color; renderer paths use it for the backdrop and hide floor/grid while HDR
+  remains lighting-only. Experience rooms intentionally ignore the visible
+  solid backdrop and retain the setting for a later Orbit/Showcase view.
+  Missing configuration remains `legacy`.
 - Product snapshot v5 replaces the procedural room-skin registry with the
   asset-backed `experience` mode. The snapshot has exactly one
   `experienceConfig.roomAssetId` and a manually authored product transform;

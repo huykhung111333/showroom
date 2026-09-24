@@ -909,6 +909,12 @@
   text-transform: uppercase;
 }
 
+.pe-view-row__label-hint {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
 .pe-view-row__control {
   min-width: 0;
 }

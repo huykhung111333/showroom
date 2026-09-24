@@ -15,6 +15,7 @@ import { getStableSceneId, validateSceneCollectionIds } from "./sceneIdentity.js
 import { normalizeProductLightingConfig, validateProductLightingConfig } from "./productLightingConfig.js";
 import { validateProductExperienceConfig } from "./productExperienceConfig.js";
 import { isProductViewMode } from "../../../shared/productViewModes.js";
+import { validateProductBackgroundConfig } from "../../../shared/productBackgroundConfig.js";
 
 const GLB_WARNING_BYTES = 10_000_000;   // 10 MB
 const GLB_MAX_BYTES = 100_000_000;      // 100 MB
@@ -632,9 +633,10 @@ export async function publishProductDraft(productId, actor, client = prisma) {
 function normalizeDraftEnvironment(config) {
   const viewModeErrors = validateProductViewMode(config.viewMode);
   const lightingErrors = validateProductLightingConfig(config.lightingConfig, { viewMode: config.viewMode });
-  if (viewModeErrors.length || lightingErrors.length) {
-    throw new ApiError(400, "Invalid product lighting settings", {
-      validationErrors: [...viewModeErrors, ...lightingErrors],
+  const backgroundErrors = validateProductBackgroundConfig(config.backgroundConfig);
+  if (viewModeErrors.length || lightingErrors.length || backgroundErrors.length) {
+    throw new ApiError(400, "Invalid product draft settings", {
+      validationErrors: [...viewModeErrors, ...lightingErrors, ...backgroundErrors],
     });
   }
 
@@ -649,9 +651,10 @@ function assertValidProductLightingConfiguration(config) {
   const viewModeErrors = validateProductViewMode(config?.viewMode);
   const lightingErrors = validateProductLightingConfig(config?.lightingConfig, { viewMode: config?.viewMode });
   const experienceErrors = validateProductExperienceConfig(config?.experienceConfig, config);
-  const errors = [...viewModeErrors, ...lightingErrors, ...experienceErrors];
+  const backgroundErrors = validateProductBackgroundConfig(config?.backgroundConfig);
+  const errors = [...viewModeErrors, ...lightingErrors, ...experienceErrors, ...backgroundErrors];
   if (errors.length) {
-    throw new ApiError(400, "Invalid product lighting settings", { validationErrors: errors });
+    throw new ApiError(400, "Invalid product draft settings", { validationErrors: errors });
   }
 }
 

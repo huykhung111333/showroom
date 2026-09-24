@@ -110,6 +110,23 @@ test("product: v2 Daylight snapshots upgrade to the safe window-facing defaults"
   assert.deepEqual(result.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
 });
 
+test("product: v7 snapshots gain the legacy background contract", () => {
+  const result = normalizeProductConfigSnapshot({ schemaVersion: 7, name: "Existing product" });
+
+  assert.equal(result.schemaVersion, PRODUCT_CONFIG_SCHEMA_VERSION);
+  assert.deepEqual(result.backgroundConfig, { mode: "legacy" });
+});
+
+test("product: v8 solid background removes the retired floor synchronization marker", () => {
+  const result = normalizeProductConfigSnapshot({
+    schemaVersion: 8,
+    backgroundConfig: { mode: "solid", color: "#ABC", syncFloor: true, hdrPublicUrl: "https://assets.example/env.hdr" },
+  });
+
+  assert.deepEqual(result.backgroundConfig, { mode: "solid", color: "#abc" });
+  assert.equal(result.backgroundConfig.hdrPublicUrl, undefined);
+});
+
 test("product: v3 Daylight Orbit snapshots remain unroomed after room-skin retirement", () => {
   const result = normalizeProductConfigSnapshot({
     schemaVersion: 3,

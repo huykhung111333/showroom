@@ -34,6 +34,7 @@ function createEmptyConfig(name = "") {
     modelAssetId: null,
     thumbnailAssetId: null,
     environmentConfig: null,
+    backgroundConfig: { mode: "legacy" },
     floorConfig: null,
     lightingConfig: null,
     cameraConfig: null,

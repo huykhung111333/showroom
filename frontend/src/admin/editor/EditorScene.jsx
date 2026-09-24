@@ -18,9 +18,13 @@ import {
 } from "../../canvas/variantMaterials";
 import {
   resolveHdrBackgroundBlurriness,
+  resolveSolidBackgroundColor,
+  shouldShowProductFloor,
+  shouldShowProductGrid,
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
 } from "../../viewer/environmentDisplay";
+import { isSolidProductBackground } from "../../../../shared/productBackgroundConfig.js";
 import { transformProductFrame } from "../../canvas/productExperienceTransform";
 import { useProductExperienceGrounding } from "../../canvas/useProductExperienceGrounding";
 
@@ -256,17 +260,19 @@ export function EditorScene({
   const lighting = draftConfig?.lightingConfig ?? {};
   const experienceConfig = draftConfig?.experienceConfig ?? null;
   const environmentConfig = draftConfig?.environmentConfig ?? null;
+  const backgroundConfig = draftConfig?.backgroundConfig ?? null;
 
-  const isShowcase = viewMode === "showcase";
   const isExperience = viewMode === "experience";
-  const showHdrBackground = !isExperience && shouldShowHdrBackground(environmentConfig, viewMode);
-  const showFallbackBackground = !isExperience && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const solidBackground = isSolidProductBackground(backgroundConfig, viewMode);
+  const showHdrBackground = !isExperience && shouldShowHdrBackground(environmentConfig, viewMode, backgroundConfig);
+  const showFallbackBackground = !isExperience && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode, backgroundConfig);
   const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
-  const showFloor = !isExperience && !isShowcase && floor.visible !== false;
-  const showGrid  = !isExperience && !isShowcase && floor.showGrid !== false;
+  const showFloor = shouldShowProductFloor(floor, viewMode, backgroundConfig);
+  const showGrid = shouldShowProductGrid(floor, viewMode, backgroundConfig);
 
   return (
     <>
+      {solidBackground && <color attach="background" args={[resolveSolidBackgroundColor(backgroundConfig, viewMode)]} />}
       <ProductLightingRig lightingConfig={lighting} qualityProfile={qualityProfile} target={lightingTarget} />
 
       {/* Environment */}

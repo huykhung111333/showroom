@@ -601,6 +601,7 @@ function ProductViewerSession({ mode, onOpenRecommendation, product, recommendat
               activeMaterial={activeVariant.material}
               activeMaterialId={viewerState.activeMaterialId}
               activeTourStepId={activeTourStepId}
+              backgroundConfig={viewerState.backgroundConfig}
               config={product}
               environmentConfig={viewerState.environmentConfig}
               environmentRetryToken={environmentRetryToken}

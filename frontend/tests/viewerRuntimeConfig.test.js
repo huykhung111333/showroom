@@ -22,6 +22,7 @@ test("buildViewerRuntimeConfig preserves admin-only viewer settings", () => {
     floorConfig: { visible: false, color: "#111111" },
     lightingConfig: { ambientIntensity: 1.4, dirIntensity: 0.8 },
     environmentConfig: { id: "studio", showBackground: true },
+    backgroundConfig: { mode: "solid", color: "#d9e2ec" },
     hotspots: [{ localId: "hs-1", markerPosition: [0, 1, 0] }],
     tour: { enabled: true, steps: [{ localId: "ts-1", order: 0 }] },
     colors: [{ id: "color-1", label: "Blue", value: "#0000ff" }],
@@ -42,6 +43,7 @@ test("buildViewerRuntimeConfig preserves admin-only viewer settings", () => {
   assert.deepEqual(initialState.cameraConfig, source.cameraConfig);
   assert.equal(runtime.lightingConfig.presentation, "studio");
   assert.equal(runtime.lightingConfig.fillIntensity, 0.24);
+  assert.deepEqual(initialState.backgroundConfig, source.backgroundConfig);
 });
 
 test("buildViewerRuntimeConfig deep-clones mutable config data", () => {
@@ -96,6 +98,21 @@ test("validateProductConfigResponse preserves hotspotNavigation from a published
   });
 
   assert.deepEqual(product.hotspotNavigation, { enabled: true, showNumbers: false });
+});
+
+test("validateProductConfigResponse preserves the product solid-background presentation", () => {
+  const product = validateProductConfigResponse({
+    id: "solid-product",
+    name: "Solid product",
+    modelUrl: "https://assets.example/model.glb",
+    publishedConfig: {
+      configSnapshot: {
+        backgroundConfig: { mode: "solid", color: "#E7E1D8" },
+      },
+    },
+  });
+
+  assert.deepEqual(product.backgroundConfig, { mode: "solid", color: "#e7e1d8" });
 });
 
 test("validateProductConfigResponse preserves hotspot layerId and visibilityRule (T3.3/T4.2)", () => {

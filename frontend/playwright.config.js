@@ -112,6 +112,13 @@ export default defineConfig({
         PROFILE_AVATAR_ENABLED: "true",
         ACCOUNT_LIBRARY_ENABLED: "true",
         ACCOUNT_HISTORY_ENABLED: "true",
+        // Keep this suite's public pages free of customer-session probes. The
+        // community feature has dedicated coverage and an enabled value in a
+        // developer's backend/.env must not leak into these anonymous tests.
+        CUSTOMER_COMMUNITY_ENABLED: "false",
+        // The asset-admin smoke suite verifies the V1 guard that rejects
+        // composition overrides. Do not inherit a locally enabled V2 worker.
+        PREVIEW_V2_ENABLED: "false",
       },
       url: `${backendUrl}/api/health`,
       reuseExistingServer: false,
@@ -126,6 +133,10 @@ export default defineConfig({
         ...env,
         VITE_API_BASE_URL: backendUrl,
         VITE_E2E: "true",
+        // The adaptive-quality spec supplies a complete manifest and
+        // derivatives itself; enable its rollout explicitly instead of
+        // inheriting the developer shell's production flag.
+        VITE_ADAPTIVE_SHOWROOM_QUALITY_ENABLED: "true",
       },
       url: frontendUrl,
       reuseExistingServer: false,

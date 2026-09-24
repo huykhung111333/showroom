@@ -419,6 +419,7 @@ async function serializePublishedProductConfig(req, product) {
     ...normalizedSerialized,
     ...serializePublicProductVisual(req, product, gallery),
     environmentConfig: await resolveProductEnvironmentConfig(req, publicSource.environmentConfig ?? serialized.environmentConfig),
+    backgroundConfig: publicSource.backgroundConfig ?? { mode: "legacy" },
     floorConfig: publicSource.floorConfig ?? serialized.floorConfig ?? null,
     lightingConfig: publicSource.lightingConfig ?? serialized.lightingConfig ?? null,
     experienceConfig,
@@ -472,6 +473,7 @@ async function serializeDraftProductConfig(req, product) {
       ? { configSnapshot: source, publishedAt: product.publishedConfig.publishedAt }
       : { configSnapshot: source, publishedAt: product.publishedAt },
     environmentConfig: await resolveProductEnvironmentConfig(req, source.environmentConfig ?? product.environmentConfig),
+    backgroundConfig: source.backgroundConfig ?? { mode: "legacy" },
     floorConfig: source.floorConfig ?? product.floorConfig ?? null,
     lightingConfig: source.lightingConfig ?? product.lightingConfig ?? null,
     experienceConfig: await resolveProductExperienceConfig(req, source),

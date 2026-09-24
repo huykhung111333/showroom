@@ -21,8 +21,8 @@ test("Product snapshots retire room skins and preserve a valid Experience room r
     },
   });
 
-  assert.equal(PRODUCT_CONFIG_SCHEMA_VERSION, 7);
-  assert.equal(result.schemaVersion, 7);
+  assert.equal(PRODUCT_CONFIG_SCHEMA_VERSION, 9);
+  assert.equal(result.schemaVersion, 9);
   assert.equal("roomSkinId" in result, false);
   assert.deepEqual(result.experienceConfig, {
     roomAssetId: "room-loft",

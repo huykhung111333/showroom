@@ -5,6 +5,9 @@ import { filterHotspotsByHiddenLayers } from "../canvas/hotspotLayers";
 import { isHotspotVisible } from "../canvas/hotspotVisibility";
 import {
   resolveHdrBackgroundBlurriness,
+  resolveSolidBackgroundColor,
+  shouldShowProductFloor,
+  shouldShowProductGrid,
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
 } from "./environmentDisplay";
@@ -45,6 +48,7 @@ export function ProductViewerScene({
   activeMaterialId,
   activeTourStepId,
   config,
+  backgroundConfig,
   environmentConfig,
   environmentRetryToken = 0,
   environmentTimedOut = false,
@@ -77,17 +81,16 @@ export function ProductViewerScene({
 }) {
   const floor = floorConfig ?? {};
   const lighting = lightingConfig ?? {};
-  const isShowcase = viewMode === "showcase";
   const isExperience = viewMode === "experience";
-  const showHdrBackground = !isExperience && shouldShowHdrBackground(environmentConfig, viewMode);
-  const showFallbackBackground = !isExperience && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode);
+  const showHdrBackground = !isExperience && shouldShowHdrBackground(environmentConfig, viewMode, backgroundConfig);
+  const showFallbackBackground = !isExperience && shouldUseShowcaseFallbackBackground(environmentConfig, viewMode, backgroundConfig);
   const backgroundBlurriness = resolveHdrBackgroundBlurriness(environmentConfig);
-  const showFloor = !isExperience && !isShowcase && floor.visible !== false;
-  const showGrid = !isExperience && !isShowcase && floor.showGrid !== false;
+  const showFloor = shouldShowProductFloor(floor, viewMode, backgroundConfig);
+  const showGrid = shouldShowProductGrid(floor, viewMode, backgroundConfig);
 
   return (
     <>
-      <color attach="background" args={["#080a0f"]} />
+      <color attach="background" args={[resolveSolidBackgroundColor(backgroundConfig, viewMode)]} />
       <ProductLightingRig lightingConfig={lighting} qualityProfile={qualityProfile} target={lightingTarget} />
 
       <ProductEnvironment

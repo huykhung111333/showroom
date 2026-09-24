@@ -65,7 +65,8 @@ test("POST / creates product + draft, returns 201 with id and editorUrl", async 
       shadowEnabled: true,
       sun: { azimuthDegrees: 175, elevationDegrees: 24 },
     },
-    schemaVersion: 7,
+    backgroundConfig: { mode: "legacy" },
+    schemaVersion: 9,
   });
 
   await prisma.productDraft.deleteMany({ where: { productId: body.id } });
@@ -158,7 +159,7 @@ test("GET /:id/editor returns product, draft, checklist", async () => {
     assert.ok(Array.isArray(body.checklist.warnings));
     assert.ok(body.checklist.errors.some((error) => error.code === "INTRO_ANIMATION_REQUIRED"));
     assert.equal(body.publishedConfig, null);
-    assert.equal(body.draft.configSnapshot.schemaVersion, 7);
+    assert.equal(body.draft.configSnapshot.schemaVersion, 9);
     assert.deepEqual(body.draft.configSnapshot.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
   } finally {
     await prisma.productDraft.deleteMany({ where: { productId } });
@@ -290,7 +291,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     assert.equal(body.gallery[0].assetId, imageAsset.id);
     assert.match(body.gallery[0].url, /images\/preview-product-/);
     assert.deepEqual(body.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
-    assert.equal(body.publishedConfig.configSnapshot.schemaVersion, 7);
+    assert.equal(body.publishedConfig.configSnapshot.schemaVersion, 9);
 
     // T9: preview responses must not leak the bearer token via Referer.
     assert.equal(ok.headers.get("referrer-policy"), "no-referrer");
@@ -301,7 +302,7 @@ test("GET /api/products/:id/config supports draft preview token", async () => {
     const publishedBody = await published.json();
     assert.equal(published.status, 200);
     assert.deepEqual(publishedBody.lightingConfig.sun, { azimuthDegrees: 175, elevationDegrees: 24 });
-    assert.equal(publishedBody.publishedConfig.configSnapshot.schemaVersion, 7);
+    assert.equal(publishedBody.publishedConfig.configSnapshot.schemaVersion, 9);
     assert.equal("roomSkinId" in publishedBody, false);
 
     await prisma.productPublishedConfig.update({

@@ -17,6 +17,8 @@ import { PresetPickerModal } from "./PresetPickerModal";
 import { EditorIconButton } from "./EditorIconButton";
 import { ExperienceRoomPicker } from "./ExperienceRoomPicker";
 import { loadAdminEnvironments } from "../adminApi";
+import { InfoHint } from "../AdminCommon";
+import { DEFAULT_SOLID_PRODUCT_BACKGROUND_COLOR, PRODUCT_BACKGROUND_MODES } from "../../../../shared/productBackgroundConfig.js";
 
 const VIEW_MODES = [
   { value: "orbit", labelKey: "settingsPanel.viewModes.orbit" },
@@ -86,6 +88,7 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
   }
 
   const env = draftConfig.environmentConfig ?? {};
+  const background = draftConfig.backgroundConfig ?? { mode: PRODUCT_BACKGROUND_MODES.LEGACY };
   const environmentId = env.environmentId ?? env.id ?? "";
   const readyEnvironments = useMemo(
     () => environmentCatalog.items.filter((item) => item.status === "PUBLIC" && item.hdrReady === true && item.hdrPublicUrl),
@@ -96,6 +99,8 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
   const lighting = normalizeProductLightingConfig(draftConfig.lightingConfig);
   const isShowcase = (draftConfig.viewMode ?? "orbit") === "showcase";
   const isExperience = (draftConfig.viewMode ?? "orbit") === "experience";
+  const activeViewMode = draftConfig.viewMode ?? "orbit";
+  const solidBackground = background.mode === PRODUCT_BACKGROUND_MODES.SOLID && !isExperience;
   const isDaylight = lighting.presentation === PRODUCT_LIGHTING_PRESENTATIONS.DAYLIGHT;
   const camera = draftConfig.cameraConfig ?? {};
   const hdrBackgroundVisible = Boolean(environmentId) && selectedEnvironmentAvailable && env.showBackground !== false;
@@ -172,6 +177,14 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
     updateConfig({ experienceConfig: { ...draftConfig.experienceConfig, productTransform: { ...current, [key]: next } } });
   }
 
+  function updateBackground(mode, color = background.color ?? DEFAULT_SOLID_PRODUCT_BACKGROUND_COLOR) {
+    updateConfig({
+      backgroundConfig: mode === PRODUCT_BACKGROUND_MODES.SOLID
+        ? { mode, color }
+        : { mode: PRODUCT_BACKGROUND_MODES.LEGACY },
+    });
+  }
+
   function updateExperienceGroundingMode(groundingMode) {
     updateConfig({ experienceConfig: {
       ...draftConfig.experienceConfig,
@@ -221,7 +234,29 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
       />
 
       {showAppearance && <ViewGroup title={t("settingsPanel.quickSetup")}>
-        <ControlRow label={t("settingsPanel.hdr")}>
+        <ControlRow label={<span className="pe-view-row__label-hint">{t("settingsPanel.backgroundMode")}<InfoHint text={t(`settingsPanel.backgroundModeHints.${isExperience ? "experience" : solidBackground ? "solid" : "legacy"}`)} /></span>}>
+          <select
+            className="pe-view-select"
+            disabled={isExperience}
+            value={background.mode}
+            onChange={(event) => updateBackground(event.target.value)}
+          >
+            <option value={PRODUCT_BACKGROUND_MODES.LEGACY}>{t("settingsPanel.backgroundModes.legacy")}</option>
+            <option value={PRODUCT_BACKGROUND_MODES.SOLID}>{t("settingsPanel.backgroundModes.solid")}</option>
+          </select>
+        </ControlRow>
+        {solidBackground && <ControlRow label={t("settingsPanel.backgroundColor")}>
+          <div className="pe-view-color-control">
+            <input
+              aria-label={t("settingsPanel.backgroundColor")}
+              type="color"
+              value={background.color ?? DEFAULT_SOLID_PRODUCT_BACKGROUND_COLOR}
+              onChange={(event) => updateBackground(PRODUCT_BACKGROUND_MODES.SOLID, event.target.value)}
+            />
+            <code>{background.color ?? DEFAULT_SOLID_PRODUCT_BACKGROUND_COLOR}</code>
+          </div>
+        </ControlRow>}
+        <ControlRow label={<span className="pe-view-row__label-hint">{t("settingsPanel.hdr")}<InfoHint text={t("settingsPanel.hdrHint")} /></span>}>
           <select
             className="pe-view-select"
             disabled={environmentCatalog.loading}
@@ -238,11 +273,11 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
         <ToggleRow
           checked={env.showBackground !== false}
           label={t("settingsPanel.background")}
-          disabled={!environmentId || !selectedEnvironmentAvailable}
+          disabled={solidBackground || !environmentId || !selectedEnvironmentAvailable}
           onChange={(checked) => updateEnvironment({ showBackground: checked })}
         />
         <SliderRow
-          disabled={!hdrBackgroundVisible}
+          disabled={solidBackground || !hdrBackgroundVisible}
           label={t("settingsPanel.blur")}
           max="1"
           min="0"
@@ -252,8 +287,9 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
           onChange={(value) => updateEnvironment({ backgroundBlurriness: clamp(value, 0, 1) })}
         />
         <ToggleRow
-          checked={floor.visible !== false}
-          label={t("settingsPanel.floor")}
+          checked={!solidBackground && floor.visible !== false}
+          label={<span className="pe-view-row__label-hint">{t("settingsPanel.floor")}{solidBackground && <InfoHint text={t("settingsPanel.floorHiddenInSolid")} />}</span>}
+          disabled={solidBackground}
           onChange={(checked) => updateSection("floorConfig", { visible: checked })}
         />
       </ViewGroup>}
@@ -332,7 +368,7 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
             </ControlRow>
           </>
         )}
-        {floor.visible !== false && (
+        {!solidBackground && floor.visible !== false && (
           <ControlRow label={t("settingsPanel.color")}>
             <div className="pe-view-color-control">
               <input
@@ -384,7 +420,7 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
       <ViewGroup title={t("settingsPanel.publicViewMode")}>
         <div className="pe-view-segment" role="group" aria-label={t("settingsPanel.publicViewMode")}>
           {VIEW_MODES.map((mode) => {
-            const active = (draftConfig.viewMode ?? "orbit") === mode.value;
+            const active = activeViewMode === mode.value;
             return (
               <button
                 key={mode.value}
@@ -403,6 +439,7 @@ export function SettingsPanel({ adminApiKey, onNavigate, workspace = "appearance
             );
           })}
         </div>
+        <p className="pe-muted">{t(`settingsPanel.viewModeDescriptions.${activeViewMode}`)}</p>
         {isDaylight && (
           <p className="pe-muted" id="product-showcase-unavailable">{t("settingsPanel.showcaseUnavailableInDaylight")}</p>
         )}

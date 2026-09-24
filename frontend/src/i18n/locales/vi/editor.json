@@ -442,6 +442,16 @@
     "environmentUnavailable": "Không khả dụng: {{id}}",
     "environmentSelectionUnavailable": "Hãy chọn môi trường HDR public khả dụng hoặc chọn Không có trước khi publish.",
     "background": "Nền",
+    "backgroundMode": "Phông nền",
+    "backgroundColor": "Màu phông nền",
+    "backgroundModes": { "legacy": "Theo môi trường", "solid": "Màu đơn sắc" },
+    "backgroundModeHints": {
+      "legacy": "Dùng HDR đã chọn làm nền khi bật Nền; sàn vẫn theo thiết lập riêng.",
+      "solid": "Chỉ hiển thị một màu đã chọn. Sàn và lưới được ẩn; HDR, nếu chọn, chỉ tạo ánh sáng và phản xạ trên sản phẩm.",
+      "experience": "Phòng Trải nghiệm kiểm soát môi trường hiển thị. Thiết lập này vẫn được giữ cho Xoay quanh và Trưng bày."
+    },
+    "hdrHint": "HDR tạo ánh sáng và phản xạ. Ở Màu đơn sắc, HDR không hiển thị làm nền.",
+    "floorHiddenInSolid": "Sàn được ẩn khi dùng Màu đơn sắc và sẽ trở lại theo thiết lập trước đó khi đổi sang Theo môi trường.",
     "blur": "Độ mờ",
     "publicViewMode": "Chế độ xem công khai",
     "floor": "Sàn",
@@ -513,6 +523,11 @@
       "lobby": "Sảnh",
       "warehouse": "Nhà kho",
       "city": "Thành phố"
+    },
+    "viewModeDescriptions": {
+      "orbit": "Khám phá sản phẩm tự do: có sàn và lưới tùy chỉnh, có thể kéo khung hình và dùng ánh sáng Studio hoặc Ánh sáng ban ngày.",
+      "showcase": "Trình diễn tối giản: sàn và lưới được ẩn, không kéo khung hình, chỉ dùng ánh sáng Studio. HDR vẫn có thể dùng làm nền hoặc nguồn sáng.",
+      "experience": "Đặt sản phẩm trong mô hình phòng đã chọn. Phòng quyết định môi trường hiển thị và giới hạn camera theo cấu hình của phòng."
     },
     "viewModes": {
       "orbit": "Xoay quanh",

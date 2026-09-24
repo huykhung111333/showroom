@@ -141,7 +141,16 @@ test("favorite mutations use the configured per-user limiter", async (t) => {
 });
 
 test("server mounts the account library router behind the disabled-by-default flag", async (t) => {
+  const previousLibraryEnabled = process.env.ACCOUNT_LIBRARY_ENABLED;
+  const previousHistoryEnabled = process.env.ACCOUNT_HISTORY_ENABLED;
   process.env.ACCOUNT_LIBRARY_ENABLED = "false";
+  process.env.ACCOUNT_HISTORY_ENABLED = "false";
+  t.after(() => {
+    if (previousLibraryEnabled === undefined) delete process.env.ACCOUNT_LIBRARY_ENABLED;
+    else process.env.ACCOUNT_LIBRARY_ENABLED = previousLibraryEnabled;
+    if (previousHistoryEnabled === undefined) delete process.env.ACCOUNT_HISTORY_ENABLED;
+    else process.env.ACCOUNT_HISTORY_ENABLED = previousHistoryEnabled;
+  });
   const { shutdownServer, startServer } = await import("../src/server.js");
   const server = startServer(0);
   t.after(() => shutdownServer(server));

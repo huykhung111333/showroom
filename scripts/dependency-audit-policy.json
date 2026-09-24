@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "reviewedOn": "2026-09-04",
+  "reviewedOn": "2026-09-24",
   "sourceCommands": [
     "npm audit --omit=dev --json",
     "npm audit --json"
@@ -18,7 +18,7 @@
       "owner": "huykhung111333 (release owner)",
       "rationale": "npm audit follows @prisma/client's Prisma peer dependency even though @prisma/config is never imported by the production server runtime.",
       "mitigation": "Restrict Prisma CLI execution to trusted repository configuration, re-check every Prisma upgrade, and remove after upstream adopts a patched deepmerge-ts.",
-      "expiresOn": "2026-09-21"
+      "expiresOn": "2026-10-24"
     },
     {
       "workspace": "backend",
@@ -32,7 +32,7 @@
       "owner": "huykhung111333 (release owner)",
       "rationale": "The recursive merge advisory applies to crafted configuration objects, while CLI reads are limited to this trusted repository configuration.",
       "mitigation": "Do not run Prisma CLI against untrusted repositories; re-check on every Prisma upgrade and remove when upstream patches the chain.",
-      "expiresOn": "2026-09-21"
+      "expiresOn": "2026-10-24"
     },
     {
       "workspace": "backend",
@@ -47,6 +47,71 @@
       "rationale": "npm audit classifies the peer dependency as production-reachable although it is used only by out-of-process generate, migrate, and Studio commands.",
       "mitigation": "Keep Prisma CLI out of server runtime, re-check on every Prisma upgrade, and remove when a patched compatible Prisma release is available.",
       "expiresOn": "2026-10-23"
+    },
+    {
+      "workspace": "frontend",
+      "package": "@vitest/mocker",
+      "advisoryIds": ["npm:1193684"],
+      "range": "2.1.0 - 4.1.10",
+      "severity": "moderate",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "reachability": "Loaded only by Vitest in local and CI test runs; it is absent from the production Vite bundle.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "The affected package is a test-only dependency and is not shipped to visitors.",
+      "mitigation": "Keep it out of runtime dependencies and re-check on each Vitest upgrade."
+    },
+    {
+      "workspace": "frontend",
+      "package": "vitest",
+      "advisoryIds": ["npm:1193683", "npm:1193684"],
+      "range": "2.1.0-beta.1 - 4.1.10",
+      "severity": "moderate",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "reachability": "Loaded only by the local and CI unit-test runner; it is absent from the production Vite bundle.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "The affected package is test tooling and is not shipped to visitors.",
+      "mitigation": "Keep it out of runtime dependencies and re-check on each Vitest upgrade."
+    },
+    {
+      "workspace": "workers/asset-proxy",
+      "package": "miniflare",
+      "advisoryIds": ["npm:1193725"],
+      "range": "<=0.0.0-fec45ed61 || 4.20250508.3 - 5.20260908.0-alpha",
+      "severity": "high",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "reachability": "Loaded only by Wrangler's local development and test tooling; the deployed Worker does not include Miniflare.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "The affected package is development tooling and is not shipped in the Worker runtime.",
+      "mitigation": "Keep it out of runtime dependencies and re-check on each Wrangler upgrade."
+    },
+    {
+      "workspace": "workers/asset-proxy",
+      "package": "sharp",
+      "advisoryIds": ["npm:1193725"],
+      "range": "<0.35.4",
+      "severity": "high",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "reachability": "Transitive development-only dependency of Miniflare/Wrangler; it is absent from the deployed Worker runtime.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "The affected package is only present in development tooling and is not shipped in the Worker runtime.",
+      "mitigation": "Keep it out of runtime dependencies and re-check on each Wrangler upgrade."
+    },
+    {
+      "workspace": "workers/asset-proxy",
+      "package": "wrangler",
+      "advisoryIds": ["npm:1193725"],
+      "range": "<=0.0.0-7ae5dd357 || 4.16.0 - 4.130.0",
+      "severity": "high",
+      "auditScope": "development",
+      "disposition": "dev-only-reported",
+      "reachability": "CLI used for local development, tests and deployment; it is not part of the deployed Worker runtime.",
+      "owner": "huykhung111333 (release owner)",
+      "rationale": "The affected package is tooling and is not shipped in the Worker runtime.",
+      "mitigation": "Run Wrangler only from trusted repositories and re-check on each Wrangler upgrade."
     }
   ]
 }

@@ -250,6 +250,12 @@ deployed without separate evidence.
   published configs are read-upgraded and can be converged with
   `npm run config-snapshot:backfill` using the normal dry-run then explicit
   apply procedure.
+- Product snapshot schema v9 adds `backgroundConfig`. `solid` stores one
+  validated HEX color, renders it for the visible backdrop, and hides both
+  floor and grid as well as the HDR backdrop. The selected HDR remains an
+  invisible lighting/reflection source; Experience rooms keep control of their
+  own visible environment. `legacy` preserves the pre-v9 behavior for existing
+  Products.
 - `experienceConfig.cameraSafety` defaults to `auto`, which samples opaque room
   geometry at runtime to constrain the safe orbit arc. Authors may choose
   unrestricted rotation (`free`) or degree bounds around the home view

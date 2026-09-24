@@ -54,6 +54,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     viewMode: "orbit",
     productInfo: { sku: "RT-001", price: "42" },
     environmentConfig: { environmentId: environment.id, intensity: 0.7 },
+    backgroundConfig: { mode: "solid", color: "#d9e2ec" },
     floorConfig: { pattern: "grid" },
     lightingConfig: { ambientIntensity: 0.9 },
     cameraConfig: { fov: 55 },
@@ -100,6 +101,7 @@ test("T22: a rich product draft round-trips through publish to the public config
     assert.equal(pub.viewMode, "orbit");
     assert.deepEqual(pub.productInfo, RICH_CONFIG.productInfo);
     assert.equal(pub.environmentConfig.intensity, 0.7);
+    assert.deepEqual(pub.backgroundConfig, RICH_CONFIG.backgroundConfig);
     assert.equal(pub.floorConfig.pattern, "grid");
     assert.equal(pub.lightingConfig.ambientIntensity, 0.9);
     assert.equal(pub.cameraConfig.fov, 55);

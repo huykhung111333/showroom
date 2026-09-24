@@ -1,3 +1,5 @@
+import { normalizeProductBackgroundConfig } from "../../../shared/productBackgroundConfig.js";
+
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 export function validateProductsResponse(products) {
@@ -289,6 +291,7 @@ export function validateProductConfigResponse(product) {
       mergeResolvedProductConfig(source.environmentConfig, product.environmentConfig, "product config.environmentConfig"),
       "product config.environmentConfig",
     ),
+    backgroundConfig: normalizeProductBackgroundConfig(source.backgroundConfig ?? product.backgroundConfig),
     floorConfig: normalizeOptionalObject(
       source.floorConfig ?? product.floorConfig,
       "product config.floorConfig",

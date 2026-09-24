@@ -2,8 +2,9 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, unlink } from "node:fs/promises";
 import net from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { createRequire } from "node:module";
@@ -13,7 +14,9 @@ const require = createRequire(path.join(root, "backend", "package.json"));
 const { Client } = require("pg");
 let disposableDatabase;
 let adminDatabaseUrl;
+let localStorageFile;
 await loadLocalDatabaseUrl();
+configureNodeLocalStorage();
 // Force local storage so the release gate is never affected by STORAGE_PROVIDER=r2 in backend/.env.
 // dotenv/config does not override pre-set environment variables, so setting this here means all child
 // processes (seed, migrate, tests) will inherit STORAGE_PROVIDER=local regardless of what .env contains.
@@ -72,6 +75,7 @@ try {
   }
 } finally {
   await dropDisposableDatabase();
+  if (localStorageFile) await unlink(localStorageFile).catch(() => {});
 }
 
 if (failed) process.exit(1);
@@ -218,4 +222,15 @@ function findFreePort() {
       server.close(() => resolve(port));
     });
   });
+}
+
+function configureNodeLocalStorage() {
+  const major = Number(process.versions.node.split(".")[0]);
+  if (!Number.isInteger(major) || major < 25 || /--localstorage-file(?:=|\s)/.test(process.env.NODE_OPTIONS ?? "")) {
+    return;
+  }
+  localStorageFile = path.join(tmpdir(), `showroom-release-localstorage-${process.pid}-${Date.now()}.sqlite`);
+  process.env.NODE_OPTIONS = [process.env.NODE_OPTIONS, `--localstorage-file=${localStorageFile}`]
+    .filter(Boolean)
+    .join(" ");
 }

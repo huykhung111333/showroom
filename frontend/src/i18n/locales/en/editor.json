@@ -444,6 +444,16 @@
     "environmentUnavailable": "Unavailable: {{id}}",
     "environmentSelectionUnavailable": "Select an available public HDR environment or choose None before publishing.",
     "background": "Background",
+    "backgroundMode": "Backdrop",
+    "backgroundColor": "Backdrop color",
+    "backgroundModes": { "legacy": "Use environment", "solid": "Solid color" },
+    "backgroundModeHints": {
+      "legacy": "Uses the selected HDR as the backdrop when Background is enabled; the floor keeps its own setting.",
+      "solid": "Shows only the chosen color. Floor and grid are hidden; a selected HDR only lights and reflects on the product.",
+      "experience": "The Experience room controls the visible environment. This setting is kept for Orbit and Showcase."
+    },
+    "hdrHint": "HDR provides lighting and reflections. In Solid color, it is not displayed as the backdrop.",
+    "floorHiddenInSolid": "The floor is hidden in Solid color and returns to its previous setting when you switch back to Use environment.",
     "blur": "Blur",
     "publicViewMode": "Public view mode",
     "floor": "Floor",
@@ -515,6 +525,11 @@
       "lobby": "Lobby",
       "warehouse": "Warehouse",
       "city": "City"
+    },
+    "viewModeDescriptions": {
+      "orbit": "Explore the product freely: customize the floor and grid, pan the view, and use Studio or Daylight lighting.",
+      "showcase": "A minimal presentation: the floor and grid are hidden, panning is off, and only Studio lighting is available. HDR can still be used as the backdrop or lighting source.",
+      "experience": "Place the product in the selected room model. The room controls the visible environment and constrains the camera according to its configuration."
     },
     "viewModes": {
       "orbit": "Orbit",

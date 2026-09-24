@@ -47,6 +47,7 @@ export function cloneViewerDefaults(config) {
     floorConfig: cloneObject(config?.floorConfig),
     lightingConfig: cloneObject(config?.lightingConfig),
     environmentConfig: cloneObject(config?.environmentConfig),
+    backgroundConfig: cloneObject(config?.backgroundConfig),
     activeColorId: config?.defaultColorId ?? config?.colors?.[0]?.id ?? null,
     activeMaterialId: config?.defaultMaterialId ?? config?.materials?.[0]?.id ?? null,
     hotspotsVisible: true,

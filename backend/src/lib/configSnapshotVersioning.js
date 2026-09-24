@@ -15,8 +15,9 @@
 // migration (the pattern Guided Tour → Hotspot Navigation had to use).
 
 import { normalizeProductLightingConfig } from "./productLightingConfig.js";
+import { normalizeProductBackgroundConfig } from "../../../shared/productBackgroundConfig.js";
 
-export const PRODUCT_CONFIG_SCHEMA_VERSION = 7;
+export const PRODUCT_CONFIG_SCHEMA_VERSION = 9;
 export const SHOWROOM_CONFIG_SCHEMA_VERSION = 5;
 export const SHOWROOM_CONFIG_MIN_WRITE_SCHEMA_VERSION = 2;
 
@@ -65,6 +66,18 @@ const PRODUCT_UPGRADES = {
   // authored transforms remain manual so opening a legacy product cannot
   // unexpectedly move it; new room selections opt into auto grounding.
   6: (snapshot) => normalizeProductExperienceSnapshot(snapshot),
+  // v8 gives Product its own visible background contract. It is intentionally
+  // independent from the Environment catalog: HDR remains a lighting source.
+  7: (snapshot) => ({
+    ...snapshot,
+    backgroundConfig: normalizeProductBackgroundConfig(snapshot?.backgroundConfig),
+  }),
+  // v9 changes solid background from a color-matched floor to no floor at
+  // all. Re-normalizing drops the retired syncFloor marker on existing v8 rows.
+  8: (snapshot) => ({
+    ...snapshot,
+    backgroundConfig: normalizeProductBackgroundConfig(snapshot?.backgroundConfig),
+  }),
 };
 
 const SHOWROOM_UPGRADES = {

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_HDR_BACKGROUND_BLUR,
+  resolveSolidBackgroundColor,
+  shouldShowProductFloor,
+  shouldShowProductGrid,
   resolveHdrBackgroundBlurriness,
   shouldShowHdrBackground,
   shouldUseShowcaseFallbackBackground,
@@ -15,6 +18,17 @@ test("shouldShowHdrBackground follows the product environment toggle", () => {
   assert.equal(shouldShowHdrBackground({ id: "studio", showBackground: true }, "orbit"), true);
   assert.equal(shouldShowHdrBackground({ id: "studio", showBackground: false }, "orbit"), false);
   assert.equal(shouldShowHdrBackground({ id: null, showBackground: true }, "showcase"), false);
+});
+
+test("solid product background hides the HDR backdrop and Showcase gradient", () => {
+  const background = { mode: "solid", color: "#d9e2ec" };
+  assert.equal(shouldShowHdrBackground({ id: "studio", showBackground: true }, "orbit", background), false);
+  assert.equal(shouldUseShowcaseFallbackBackground({ id: "studio", showBackground: false }, "showcase", background), false);
+  assert.equal(resolveSolidBackgroundColor(background, "showcase"), "#d9e2ec");
+  assert.equal(resolveSolidBackgroundColor(background, "experience"), "#080a0f");
+  assert.equal(shouldShowProductFloor({ visible: true }, "orbit", background), false);
+  assert.equal(shouldShowProductGrid({ visible: true, showGrid: true }, "orbit", background), false);
+  assert.equal(shouldShowProductFloor({ visible: true }, "orbit", { mode: "legacy" }), true);
 });
 
 test("shouldUseShowcaseFallbackBackground fills showcase when HDR backdrop is hidden", () => {
