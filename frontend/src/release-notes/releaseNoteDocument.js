@@ -1,6 +1,6 @@
 export const EMPTY_RELEASE_NOTE_DOCUMENT = Object.freeze({
   type: "doc",
-  content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }],
+  content: [{ type: "paragraph" }],
 });
 
 const CHANGE_TYPE_BY_LABEL = new Map([

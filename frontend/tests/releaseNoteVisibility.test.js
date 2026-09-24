@@ -7,7 +7,11 @@ import {
   readSeenReleaseNoteIds,
   shouldRenderReleaseNote,
 } from "../src/release-notes/releaseNoteVisibility.js";
-import { getReleaseNoteChangeType, toStoredReleaseNoteDocument } from "../src/release-notes/releaseNoteDocument.js";
+import {
+  EMPTY_RELEASE_NOTE_DOCUMENT,
+  getReleaseNoteChangeType,
+  toStoredReleaseNoteDocument,
+} from "../src/release-notes/releaseNoteDocument.js";
 
 const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 const releaseNotesDialogSource = readFileSync(new URL("../src/release-notes/ReleaseNotesDialog.jsx", import.meta.url), "utf8");
@@ -97,4 +101,11 @@ test("an untouched editor document serializes to a valid empty paragraph", () =>
   assert.deepEqual(toStoredReleaseNoteDocument({
     type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }],
   }), { type: "doc", content: [{ type: "paragraph", content: [] }] });
+});
+
+test("the editor's empty document is valid Tiptap content", () => {
+  assert.deepEqual(EMPTY_RELEASE_NOTE_DOCUMENT, {
+    type: "doc",
+    content: [{ type: "paragraph" }],
+  });
 });
