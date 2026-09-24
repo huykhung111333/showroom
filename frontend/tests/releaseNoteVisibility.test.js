@@ -15,6 +15,7 @@ import {
 
 const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 const releaseNotesDialogSource = readFileSync(new URL("../src/release-notes/ReleaseNotesDialog.jsx", import.meta.url), "utf8");
+const releaseNotesPageSource = readFileSync(new URL("../src/admin/ReleaseNotesPage.jsx", import.meta.url), "utf8");
 
 function createStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -108,4 +109,10 @@ test("the editor's empty document is valid Tiptap content", () => {
     type: "doc",
     content: [{ type: "paragraph" }],
   });
+});
+
+test("the release-note toolbar checks the matching Tiptap command before rendering", () => {
+  assert.match(releaseNotesPageSource, /\[Bold, "bold", "toggleBold"/);
+  assert.match(releaseNotesPageSource, /\.focus\(\)\[command\]\(\)\.run\(\)/);
+  assert.doesNotMatch(releaseNotesPageSource, /\.focus\(\)\[name\]\\?\.?\(\)\.run\(\)/);
 });

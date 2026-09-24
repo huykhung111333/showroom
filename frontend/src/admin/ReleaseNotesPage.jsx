@@ -215,19 +215,19 @@ function RichTextToolbar({ editor, canEdit, linkUrl, onLinkUrlChange, onApplyLin
   const { t } = useTranslation("admin");
   if (!editor) return null;
   const buttons = [
-    [Bold, "bold", () => editor.chain().focus().toggleBold().run()],
-    [Italic, "italic", () => editor.chain().focus().toggleItalic().run()],
-    [List, "bulletList", () => editor.chain().focus().toggleBulletList().run()],
-    [ListOrdered, "orderedList", () => editor.chain().focus().toggleOrderedList().run()],
-    [CheckSquare, "taskList", () => editor.chain().focus().toggleTaskList().run()],
-    [Undo2, "undo", () => editor.chain().focus().undo().run()],
-    [Redo2, "redo", () => editor.chain().focus().redo().run()],
+    [Bold, "bold", "toggleBold"],
+    [Italic, "italic", "toggleItalic"],
+    [List, "bulletList", "toggleBulletList"],
+    [ListOrdered, "orderedList", "toggleOrderedList"],
+    [CheckSquare, "taskList", "toggleTaskList"],
+    [Undo2, "undo", "undo"],
+    [Redo2, "redo", "redo"],
   ];
   return <div className="release-note-editor__toolbar" aria-label={t("releaseNotes.toolbarLabel")}>
     <select disabled={!canEdit} value={editor.getAttributes("heading").level ?? "paragraph"} onChange={(event) => event.target.value === "paragraph" ? editor.chain().focus().setParagraph().run() : editor.chain().focus().toggleHeading({ level: Number(event.target.value) }).run()}>
       <option value="paragraph">{t("releaseNotes.paragraph")}</option><option value="2">H2</option><option value="3">H3</option><option value="4">H4</option>
     </select>
-    {buttons.map(([Icon, name, onClick]) => <button key={name} type="button" disabled={!canEdit || !editor.can().chain().focus()[name === "bulletList" ? "toggleBulletList" : name === "orderedList" ? "toggleOrderedList" : name === "taskList" ? "toggleTaskList" : name]().run()} className={editor.isActive(name) ? "is-active" : ""} onClick={onClick} aria-label={t(`releaseNotes.${name}`)} title={t(`releaseNotes.${name}`)}><Icon size={16} /></button>)}
+    {buttons.map(([Icon, name, command]) => <button key={name} type="button" disabled={!canEdit || !editor.can().chain().focus()[command]().run()} className={editor.isActive(name) ? "is-active" : ""} onClick={() => editor.chain().focus()[command]().run()} aria-label={t(`releaseNotes.${name}`)} title={t(`releaseNotes.${name}`)}><Icon size={16} /></button>)}
     <div className="release-note-editor__link"><Link2 size={15} /><input disabled={!canEdit} value={linkUrl} onChange={(event) => onLinkUrlChange(event.target.value)} placeholder="https://" aria-label={t("releaseNotes.linkUrl")} /><button type="button" disabled={!canEdit || !/^https?:\/\//i.test(linkUrl)} onClick={onApplyLink}>{t("releaseNotes.addLink")}</button></div>
   </div>;
 }
