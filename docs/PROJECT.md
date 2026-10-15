@@ -1,6 +1,9 @@
 # Project
 
-Last verified against the local checkout and VPS deployment: 2026-08-29.
+Last verified: 2026-10-15, using local checks, anonymous production requests,
+an isolated browser, VPS/GitHub inspection and operational recovery. Local and
+downloaded off-site backup restore drills passed. Authenticated Customer
+transactions and the full release gate were not rerun.
 
 ## Product and components
 
@@ -24,6 +27,27 @@ Public routes include `/`, `/products`, `/products/:id`, product 3D viewing,
 `/showrooms`, showroom detail/entry, and capability-gated `/account` routes.
 Admin routes live under `/admin`; Product and Showroom editors are desktop 3D
 workspaces rather than mobile CRUD screens.
+
+The active production release is
+`release-notes-toolbar-fix-20260925T001700Z-871d4711`, confirmed by the `current`
+symlink, release marker and running API/frontend/preview-worker image tags.
+Three sampled source files also match the local checkout after newline
+normalization. Public frontend, API live/ready and asset Worker health requests
+return 200; readiness reports the database healthy. The public catalog returns
+7 Products and 3 Showrooms; these are public totals, not a complete DB inventory.
+
+All seven Customer capabilities are enabled in production, including Google,
+Community and avatar. This is deployed configuration, not proof of successful
+authenticated transactions. The isolated staging API is healthy on VPS loopback
+port 4100 and returns all seven capabilities false. Production API/frontend and
+preview-worker containers are healthy. The uptime runner is online and completed
+two scheduled health jobs after recovery. VPS time is corrected and maintained
+by certificate-verified HTTPS time synchronization because NTP requests receive
+no response on the upstream network. The backup service now completes local
+dump, encrypted off-site upload and retention; local and downloaded/decrypted
+off-site restores each verified 64 public tables in disposable databases.
+See `OPERATIONS.md` for the configuration and `ROADMAP.md` for remaining
+acceptance evidence.
 
 ## Current implementation
 
@@ -109,8 +133,9 @@ Implemented and covered in the current checkout:
   adapter remains delete-disabled because provider DeleteObject has no
   conditional generation contract; queued cleanup is evidence for the future
   controlled freeze executor, not permission for HEAD/GET-to-delete.
-  Seven feature flags default to false, so code presence does not expose these
-  surfaces without an explicit rollout.
+  Seven feature flags default to false in code; production currently enables
+  all seven. Avatar cleanup/rollback evidence remains outstanding despite that
+  exposure; a capability response does not establish cleanup safety.
 - Community V1 has an additive data model and a default-false server API for
   public, cursor-paged Product reviews and Showroom comments. It accepts
   normalized bounded plain text only from email-verified Customers with CSRF,
@@ -122,9 +147,11 @@ Implemented and covered in the current checkout:
   vocabulary moderation with bounded audit events. Account export includes
   the Customer's own Community content/status; closure atomically erases
   authored bodies and ratings and marks the rows `DELETED_BY_AUTHOR`, while
-  reports/moderation/audit remain under retention. Customer/Admin UI and
-  real-email rollout evidence remain work, so
-  `CUSTOMER_COMMUNITY_ENABLED` must remain false.
+  reports/moderation/audit remain under retention. Customer activity,
+  contribution/report and System Admin moderation UI are implemented.
+  Production enables Community, and sampled public review/comment reads return
+  200; authenticated writes, moderation and real-email delivery still require
+  current end-to-end evidence.
 - Google Customer sign-in has an additive, default-false implementation behind
   `CUSTOMER_GOOGLE_AUTH_ENABLED`. It uses the backend authorization-code flow
   with state, nonce and S256 PKCE, a signed httpOnly transaction cookie and
@@ -146,8 +173,8 @@ Implemented and covered in the current checkout:
   immediately previous key version until its final tombstone has expired.
   No Google access or refresh token is stored. The production migration and
   separate server-only local/production web-client configurations are in place;
-  end-to-end callback evidence remains rollout work, so the capability stays
-  disabled.
+  production currently enables the capability. Fresh end-to-end callback,
+  linking and closure evidence remains outstanding after the VPS clock repair.
 - Email verification and password reset/recovery (ACC-002, ACC-003): single-use
   hashed tokens (`AccountToken`), a pluggable `EMAIL_PROVIDER` adapter
   (`log` for local-only development or Resend with a verified sender domain),
@@ -370,10 +397,11 @@ deployed without separate evidence.
   GPU warm-up has a compile timeout, bounded poses/passes and yields between
   render passes; enabled post-processing also creates and renders one composer
   pass before readiness, then degrades without blocking on timeout/error.
-  These Viewer switches are build-time and global to a deployed artifact. The
-  current application topology has local and production only, so local
-  acceptance plus immutable production rollback—not a fictitious staging or
-  percentage canary—is the release contract until a scoped runtime gate exists.
+  These Viewer switches are build-time and global to a deployed artifact.
+  An isolated VPS staging API exists, but it does not establish frontend
+  artifact/device acceptance or a percentage canary. Verify the candidate
+  frontend and dedicated asset origin separately, retain accepted-device
+  evidence, and keep the prior immutable production artifact for rollback.
 
 ### Product 3D runtime
 
@@ -435,9 +463,15 @@ The Prisma schema is `backend/prisma/schema.prisma`. Major model groups are:
 
 ## Verification baseline
 
-The 2026-07-19 Showroom editor remediation recorded frontend unit 779/779,
-backend 524/524, and Playwright 66/66 passing, plus lint and build. Re-run gates
-for the current diff rather than treating these historical counts as permanent.
+The 2026-10-15 local checks passed frontend unit 1,129/1,129 (101 pretest and
+1,028 main tests), Worker 12/12, and 47 focused Product background/snapshot and
+Release Notes tests. Frontend lint, vi/en key parity, build and bundle checks
+passed. The initial catalog graph is 242.7 KB gzip against its 250 KB budget;
+the build still warns about large minified chunks. Backend integration,
+Playwright CI and `release:verify` were not rerun. Seven signed-out Customer
+pages rendered without JavaScript exceptions in isolated Chromium; sampled
+private APIs rejected anonymous requests with 401. These checks do not replace
+authenticated Customer, device or full-release evidence.
 
 Canonical commands:
 

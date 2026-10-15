@@ -1,0 +1,5 @@
+# HTTPS fallback for hosts whose upstream network does not pass NTP traffic.
+# Keep certificate verification enabled and use independent reference sources.
+HTP_IFUP=no
+HTP_SERVERS="https://www.google.com/ https://www.bing.com/ https://api.github.com/"
+HTP_OPTIONS="-D -s -c -4 -n -p 1 -m 300 -M 900"

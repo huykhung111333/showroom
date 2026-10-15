@@ -7,40 +7,29 @@ the current contract is in `PROJECT.md`.
 
 - Before integration, preserve the green local full-gate candidate in a clean
   release branch and require remote CI; never infer push/deploy state from a
-  local checkout.
-- GitHub Actions monitor is operational on the dedicated non-root VPS
-  `uptime-monitor` runner: it probes public live/ready, Worker and frontend
-  endpoints every 15 minutes with three retries and a deduplicated owner-assigned
-  issue. A healthy manual dispatch passed on 2026-09-05; a controlled `.invalid`
-  dispatch created, assigned, and then audit-closed a separate test incident.
-  The private repository had exhausted its 2,000 GitHub Free hosted-runner
-  minutes, so this monitor consumes no hosted-runner quota. Cloudflare Full
-  (strict) and Always Use HTTPS are verified; retain 30 days before asserting
-  uptime compliance.
-- The isolated VPS staging stack passed the all-false Customer capability and
-  STAFF/CUSTOMER cookie/CSRF smoke. Its dedicated least-privilege R2 credential
-  passed direct private-avatar upload and signed-read verification. Keep all
-  Customer rollout flags false until the separately reviewed rollout order.
-- The production Sentry controlled event reached the project, triggered its
-  Email rule, and the mailbox owner confirmed the received “New issue” email.
-  The alert destination is routed to `huykhugclone98@gmail.com`. Retain 30 days
-  of SLO, queue/audit and uptime evidence before claiming compliance.
-- Private off-host backup uses a root-only RSA recipient certificate and a
-  private R2 bucket. An encrypted R2 download, decrypt and disposable
-  PostgreSQL restore drill passed. Daily retention keeps 14 archives and Sunday
-  duplication retains eight ISO weeks; a remote retention manifest is written
-  before any named encrypted candidate is deleted.
-- Retain V2/V3 rollout evidence: the 2026-08-28 production canary applied the
-  pg-boss, composition and heartbeat migrations, verified queue setup, worker
-  heartbeat and V3 audit, and retired the V1/GitHub cron. Review bounded
-  backfill and 30-day queue/audit evidence before declaring P95 <2 minutes.
-- The cover-preview staging dry run and one-item backfill produced a 1280x720
-  WebP and an audit event. The failed pre-fix job remains in the staging DLQ as
-  diagnostic evidence. Keep `SHOWROOM_PREVIEW_ENABLED=false` in production;
-  manual/gallery precedence, stale-generation fencing and production exposure
-  require a separate reviewed rollout.
-- Provision the dedicated `showroom-staging-assets` R2 bucket and staging Worker,
-  issue least-privilege credentials, then prove presign freeze/drain,
+  local checkout. Production is confirmed at `871d4711`, but no green remote
+  CI result was established for that commit.
+- Observe the HTTPS clock fallback, restored scheduled health probes and daily
+  backup chain over a fresh window before claiming 30-day uptime/SLO compliance.
+  Review authenticated session/token expiry and Google callbacks after the
+  clock correction; server timestamps alone cannot date the earlier drift.
+- Carry the executable-bit, backup ordering and recovery configuration changes
+  into the next reviewed source release. Verify script permissions and runner
+  restart settings after extraction; do not regress the repaired VPS state.
+- Reconcile all seven enabled production Customer capabilities with their
+  required evidence and release-owner intent, especially avatar cleanup and
+  Google callbacks. Staging currently has all seven false; its earlier smoke
+  does not prove the production rollout. Do not silently toggle flags.
+- Verify the staging candidate frontend/hostname and dedicated asset Worker;
+  the isolated staging API and database exist, but are not by themselves a
+  complete browser/asset acceptance environment.
+- Recheck Sentry delivery and retain current queue/audit/SLO evidence. Healthy
+  preview-worker status does not establish queue P95 or 30-day compliance.
+- Keep `SHOWROOM_PREVIEW_ENABLED=false` in production until manual/gallery
+  precedence, stale-generation fencing and production exposure pass a reviewed
+  rollout. The one-item staging cover result is not production acceptance.
+- Verify/provision the dedicated `showroom-staging-assets` R2 bucket and staging
+  Worker, verify least-privilege credentials, then prove presign freeze/drain,
   hold-preservation, late-PUT controls and quarantine restore. Cloudflare R2
   currently exposes no atomic conditional DeleteObject contract; HEAD→DELETE
   and age-only lifecycle are both forbidden outside the controlled freeze.
@@ -96,14 +85,17 @@ the current contract is in `PROJECT.md`.
 
 - Finish the existing indexable `AssetUsage` projection with transactional
   writers, backfill parity, and a delete-guard rollout that retains authoritative
-  scanning until parity is proven. The current production projection is missing
-  209 live references and cannot authorize deletion.
+  scanning until parity is proven. The earlier finding of 209 missing live
+  references is historical; repeat the inventory before using any count or
+  authorizing deletion. The August cleanup task baselines also need fresh
+  inventory and cannot authorize a current destructive batch.
 - Finish converging Showroom camera ownership to the reusable Product motion
   primitives after Product accepted-device evidence is collected. Showroom resource
   preparation already uses the generation/attempt-scoped lifecycle with model
   retry and HDR degradation; do not extend the remaining dedicated camera/
   warm-up interaction pattern meanwhile.
-- Add an initial-route total bundle budget and use the new Viewer telemetry to
+- Preserve headroom in the existing initial-route total bundle budget
+  (242.7/250 KB gzip in the current local build) and use Viewer telemetry to
   decide whether further prefetch or a cache-lease/eviction design has measured
   benefit; do not add unconditional GPU eviction without that ownership model.
 - Remove dead/shared base CSS only after page-by-page visual regression exists.
@@ -117,39 +109,22 @@ the current contract is in `PROJECT.md`.
 
 ## P1 — Customer identity and community V1
 
-- Complete the Google OIDC rollout. The default-false server authorization-code
-  flow, state/nonce/S256 PKCE, ID-token verification, opaque session creation,
-  identity collision refusal, explicit password-confirmed linking, and fresh
-  Google reauthentication before Google-only closure are in the checkout.
-  LINK/CLOSE callback completion is exact-session bound. Closure is atomic for
-  database data, queues external avatar cleanup after commit, stores only a
-  versioned HMAC Google-sub tombstone for 90 days, and has explicit tombstone
-  and OAuth-transaction cleanup commands; it never relies on a foreign-key cascade. The
-  production migration and separate server-only local/production web-client
-  configurations are deployed behind the default-false Customer flags. The local web client has completed a real
-  Customer callback against the migrated local database; Production remains
-  deliberately disabled until a controlled callback window is approved. Do
-  not store Google access/refresh tokens
-  or auto-link by email.
-- Implement Customer Product reviews (one 1--5 rating plus plain-text body per
-  Product), plain-text Showroom comments, reason-coded reporting, Customer
-  activity management and SYSTEM_ADMIN moderation/audit. The Customer activity,
-  public Product/Showroom contribution and report surfaces, and the System
-  Admin moderation workspace are deployed behind the default-false
-  capability. Preserve public
-  privacy boundaries, pagination, ownership checks, email-verification gates,
-  rate limits and account export/closure semantics. Accept writes and publish
-  reads only for `PUBLISHED` targets; `UNLISTED`, drafts and archives must not
-  leak community content.
-- Distinct local and production Google OAuth web credentials and exact redirect
-  URIs are configured. Prove real verification-email delivery, Customer/STAFF
-  cookie isolation, OAuth replay protection and moderation/report handling in
-  an approved controlled rollout before enabling either Customer flag.
-  Repository configuration alone is not rollout evidence. Account closure
-  deletes public bodies/ratings immediately, keeps reports/moderation/audit for
-  365 days under legal hold, and keeps only a server-HMAC Google-sub tombstone
-  for 90 days; do not let foreign-key cascade or anonymization alter that
-  approved policy.
+- Prove the enabled production Google flow after clock recovery: callback,
+  replay protection, identity collision refusal, password-confirmed linking,
+  exact-session LINK/CLOSE completion and fresh Google-only reauthentication.
+  Verify the configured credential owner and exact redirect URI against provider
+  state. Never store Google access/refresh tokens or auto-link by email.
+- Exercise the implemented Product reviews, Showroom comments, reason-coded
+  reporting, Customer activity and SYSTEM_ADMIN moderation/audit with approved
+  test accounts. Public sampled reads already return 200, but writes,
+  ownership, verified-email, pagination, rate-limit and non-PUBLISHED-target
+  boundaries need current end-to-end evidence.
+- Prove real verification/recovery email delivery with the configured Resend
+  adapter, Customer/STAFF cookie isolation, avatar write/private-read/cleanup,
+  export and closure. Preserve immediate body/rating erasure, 365-day
+  report/moderation/audit retention under legal hold, 90-day HMAC-only Google
+  tombstones and post-commit avatar cleanup. Do not treat enabled flags or
+  signed-out browser checks as acceptance of these transactions.
 
 ## Future product work
 

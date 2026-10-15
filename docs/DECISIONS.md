@@ -65,6 +65,13 @@ history.
   no host port, and Cloudflare continues to proxy DNS and public R2 assets.
   Releases use immutable commit/time/content-hash tags and an atomic `current`
   symlink. Application rollback never deletes a volume or down-migrates data.
+- The VPS clock must have a working external reference. Where outbound NTP
+  receives no response, use the Ubuntu `htpdate` package with certificate
+  verification and independent HTTPS sources from the versioned configuration;
+  keep only one clock writer active. Confirm actual offset, not an NTP-only
+  status flag. Backup upload must succeed before local backup pruning; executable
+  script permissions and the uptime runner's restart drop-in are part of the
+  deployment contract.
 - The application topology is local, an isolated VPS staging Compose project,
   and production. Staging has a separate PostgreSQL volume, credentials, local
   storage volumes, loopback port, network and resource limits; it never shares
@@ -234,9 +241,16 @@ history.
 - STAFF and CUSTOMER identities share session primitives but remain strict
   account-type boundaries. CUSTOMER never receives Admin permissions.
 - CUSTOMER capabilities are default-off, dependency-validated feature flags.
+  Defaults describe code behavior only. Current runtime exposure belongs in
+  `PROJECT.md` and must be verified through capabilities and provider state;
+  a true capability is not authenticated-flow or cleanup evidence. Production
+  exposure that precedes required evidence must be reconciled explicitly,
+  without silently treating it as accepted rollout or changing flags during a
+  read-only assessment.
 - Customer identity and community V1 is approved. The Google identity flow is
-  implemented behind a default-false capability, while community remains
-  unfinished. It adds
+  implemented behind a default-false capability; Community API and
+  Customer/Admin surfaces are also implemented, while end-to-end operational
+  acceptance remains separate. It adds
   Google OIDC alongside the existing email/password Customer path, favorites
   and history. Google uses the server-side authorization-code flow with state,
   nonce and PKCE; the backend verifies the returned ID token and creates the
@@ -271,10 +285,11 @@ history.
   to the same Customer. STAFF always retains a local
   password. Google identity creation requires a server-verified
   `email_verified` claim.
-- `CUSTOMER_GOOGLE_AUTH_ENABLED` and `CUSTOMER_COMMUNITY_ENABLED` will be
+- `CUSTOMER_GOOGLE_AUTH_ENABLED` and `CUSTOMER_COMMUNITY_ENABLED` are
   default-false, independently dependency-validated capabilities. Community
-  must remain inaccessible until real email-verification delivery is proven;
-  code presence or a frontend capability response never grants access.
+  rollout requires evidence of real email-verification delivery and
+  authenticated moderation/report handling. Server authorization, verified-email
+  and ownership checks apply independently of a frontend capability response.
 - Community V1 consists of one Customer-owned Product review per Product
   (integer rating 1--5 plus plain-text body) and plain-text, top-level
   Showroom comments. Only email-verified Customers, including verified Google
@@ -311,8 +326,8 @@ history.
   default to dry-run and only delete with an explicit execute/confirmation
   command. `AccountIdentity` has
   a restrictive user FK, so cascade behavior cannot choose this policy.
-- The future schema is additive: `AccountIdentity`, a single-use expiring OAuth
-  transaction, `ProductReview`, `ShowroomComment` and `ContentReport`. Review
+- The implemented schema is additive: `AccountIdentity`, a single-use expiring
+  OAuth transaction, `ProductReview`, `ShowroomComment` and `ContentReport`. Review
   uniqueness is enforced by `(userId, productId)` and the PostgreSQL migration
   enforces the 1--5 range. `AccountIdentity` is unique on `(provider, subject)`;
   report target/reason are enums and duplicate-report behavior is unique per

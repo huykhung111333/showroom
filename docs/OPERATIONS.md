@@ -69,8 +69,10 @@ Important groups:
   `ACCOUNT_HISTORY_ENABLED`; all default false. Community uses bounded
   `COMMUNITY_CREATE_PER_HOUR_USER`, `COMMUNITY_CREATE_PER_HOUR_IP`,
   `COMMUNITY_UPDATE_PER_HOUR_USER`, `COMMUNITY_REPORT_PER_HOUR_USER`, and
-  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Keep it disabled until real email
-  verification delivery and the Customer/Admin operational UI are proven.
+  `COMMUNITY_REPORT_PER_HOUR_IP` limits. Production currently enables all seven
+  flags, while staging returns all false (verified 2026-10-15). Default values
+  must not be described as runtime state. Real email delivery and authenticated
+  Customer/Admin flows still need current evidence.
 - Google Customer sign-in: when `CUSTOMER_GOOGLE_AUTH_ENABLED=true`, set the
   server-only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, exact
   `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_OAUTH_COOKIE_SECRET` and a distinct
@@ -97,6 +99,71 @@ Important groups:
   process from service.
 - `GET /api/health`: operator detail including dependencies; do not use it as a
   liveness restart trigger.
+
+The 2026-10-15 read-only verification found frontend, API live/ready and public
+asset Worker health returning 200. Seven signed-out Customer pages rendered in
+isolated Chromium without JavaScript exceptions. Login/registration expose the
+Google link; profile/security/privacy/community require sign-in. Anonymous
+profile, export, sessions, avatar, library, activity and Admin requests return
+401 with request IDs. Sampled public Product review and Showroom comment lists
+return 200. No registration, email, OAuth initiation/callback, login, avatar
+upload, contribution, moderation or account closure was performed.
+
+Operational recovery verified on 2026-10-15:
+
+- The approximately 38-hour clock error is corrected. NTP requests to Ubuntu,
+  Cloudflare and Google time servers received no response; the host firewall
+  allows outbound traffic. This locates the observed failure on the external
+  NTP path without proving the provider's exact filtering rule. Ubuntu's
+  `htpdate` 1.3.7 now runs enabled with the certificate-verified HTTPS sources
+  and polling limits in `deploy/production/htpdate.default`. Query mode reports
+  no correction needed. `systemd-timesyncd` is disabled to avoid competing clock
+  writers. Measure actual time against external references; NTP-specific status
+  is not acceptance evidence for this HTTPS fallback. Earlier VPS log/backup
+  timestamps remain unreliable for dating the start of the incident.
+- The GitHub `vuhera-uptime-monitor` runner is online, its service is enabled,
+  and `recovery.conf` sets `Restart=always` with a 30-second delay while retaining
+  the existing non-root hardening. Two queued scheduled health jobs completed
+  successfully, including run `38686084304`. This restores current probes,
+  not the missing observation history or the 30-day SLO evidence.
+- The backup upload and off-site restore scripts use Git mode `100755` and
+  are executable on the VPS (mode `750`). Preserve these modes when packaging
+  a release. The backup unit now completes successfully. Its order is local dump,
+  encrypted upload/remote retention manifest, then local pruning. A fresh R2
+  download matched the encrypted checksum; decrypted bytes matched the source
+  dump checksum and the remote retention manifest matched its local copy.
+  Downloaded off-site and local dumps each restored 64 public tables in
+  disposable databases. Remote retention held 14 daily and three weekly
+  archives, within the 14/eight policy. The daily timer is active again.
+
+For a replacement VPS where NTP is still unavailable, apply the reviewed
+configuration from the source checkout. Mask the package service during
+installation so its default unverified HTTP sources cannot start:
+
+```bash
+systemctl mask htpdate.service
+apt-get install --no-install-recommends htpdate
+install -m 644 deploy/production/htpdate.default /etc/default/htpdate
+systemctl disable --now systemd-timesyncd.service
+systemctl unmask htpdate.service
+systemctl enable --now htpdate.service
+
+runner_dropin=/etc/systemd/system/actions.runner.huykhung111333-showroom.vuhera-uptime-monitor.service.d
+install -d -m 755 "$runner_dropin"
+install -m 644 deploy/systemd/actions-runner-uptime-monitor.service.d/recovery.conf "$runner_dropin/recovery.conf"
+systemctl daemon-reload
+```
+
+Useful read-only checks on the VPS:
+
+```bash
+date -u
+systemctl show htpdate.service -p ActiveState -p UnitFileState
+htpdate -q -c -4 -n -p 1 https://www.google.com/ https://www.bing.com/ https://api.github.com/
+systemctl show actions.runner.huykhung111333-showroom.vuhera-uptime-monitor.service -p ActiveState -p SubState -p Result
+systemctl show vuhera-backup.service -p Result -p ExecMainStatus -p ExecStartPost
+stat -c '%a %n' /opt/vuhera/current/deploy/production/upload-offsite-backup.sh
+```
 
 ### VPS production
 
@@ -130,19 +197,22 @@ starts the application services, verifies API/frontend health and rejects a
 restarting preview worker before atomically switching `current`. Database
 rollback is deliberately not automatic.
 
-Release `release-notes-vps-20260829T144800Z-a61f205` deployed the manually
-authored Release Notes feature on 2026-08-29. It applied additive migration
-`20260829090000_add_release_notes`; public `/api/live`, `/api/ready`,
-`/api/health`, and `/api/release-notes` returned `200` afterward. The homepage
-also loaded without browser console errors and requested the release-notes feed.
+The active release verified on 2026-10-15 is
+`release-notes-toolbar-fix-20260925T001700Z-871d4711`. The `current` symlink,
+`.release-tag` and API/frontend/preview-worker image tags agree. Product
+background configuration, Admin Release Notes and account-capability router
+source samples match the local checkout after LF normalization. This is a
+sampled source comparison, not a complete artifact attestation. The latest
+three CI runs returned by GitHub are failures on other commits; no green remote
+CI result was established for `871d4711`.
 
 `vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
 locally. It runs as root solely because the production environment file is
 root-owned `0600`; this avoids widening its access to the deploy account.
 `verify-backup-restore.sh` verifies the latest checksum and restores it into an
 isolated temporary database before dropping only that temporary database.
-`upload-offsite-backup.sh` encrypts the checksummed dump using the root-only
-recovery key's recipient certificate before uploading to the private R2 backup
+The intended off-site step, `upload-offsite-backup.sh`, encrypts the dump using
+the root-only recovery key's recipient certificate before uploading to the private R2 backup
 bucket. It retains 14 daily archives and eight Sunday ISO-week copies, writing a
 remote retention manifest before it deletes only candidates named in that
 manifest. `verify-offsite-backup-restore.sh` decrypts a downloaded encrypted
@@ -482,8 +552,9 @@ email verification. `POST /account/auth/verify-email`,
 `/resend-verification`, `/forgot-password`, `/reset-password` use
 `AccountToken` rows — random, SHA-256-hashed, single-use, expiring, mirroring
 `Session.tokenHash` — and a successful password reset revokes every existing
-session. No real email provider is wired in yet (`EMAIL_PROVIDER=log` prints
-the link to stdout); see the Environment contract section above.
+session. Production currently configures `EMAIL_PROVIDER=resend`, confirmed by
+read-only inspection on 2026-10-15; delivery was not exercised. The local `log`
+adapter prints a link and does not deliver mail.
 
 `GET /api/profile/export` returns the signed-in CUSTOMER's own identity,
 profile preferences, favorites, view history, and authored Community
@@ -503,8 +574,9 @@ immediate-closure action. Closing one account never deletes a Product or
 Showroom it referenced (favorites/history only ever reference content the
 customer never owned).
 
-Google Customer identity is still default-off. A password Customer starts an
-explicit link at `POST /api/profile/google/link` only after confirming the
+Google Customer identity defaults off in code but is enabled in production.
+A password Customer starts an explicit link at `POST /api/profile/google/link`
+only after confirming the
 current password; the callback must retain the exact opaque Customer session.
 A Google-only Customer starts closure at `POST /api/profile/google/close`; the
 provider callback must carry a fresh `auth_time`, match the linked immutable
@@ -512,7 +584,7 @@ subject and the exact original Customer session. Closure explicitly removes raw
 provider subjects, writes versioned HMAC tombstones for 90 days, and relies on
 the restrictive FK to block any unreviewed hard-delete path. Keep a previous
 tombstone secret/key version configured throughout its 90-day rotation window.
-Inspect scheduled retention before enabling the capability:
+Verify scheduled retention and fresh callback behavior for the enabled capability:
 
 ```powershell
 cd backend
@@ -537,8 +609,10 @@ The R2 profile-media adapter intentionally refuses queued deletion because a
 GET/checksum followed by DeleteObject is still non-atomic. Queue growth must be
 monitored and drained only by the approved presign-freeze maintenance executor;
 the local provider continues to process the queue directly.
-Keep the production avatar/profile feature flag disabled until that executor,
-queue monitoring, and a staging cleanup/rollback rehearsal exist. The reserved
+Production currently enables avatar/profile despite the missing cleanup
+executor, queue-monitoring and staging cleanup/rollback evidence. Reconcile
+this exposure with the release owner before further rollout; do not infer
+cleanup safety or change runtime flags from this document alone. The reserved
 `user-content/avatars/` and `user-content/avatar-uploads/` prefixes must never be
 registered as ordinary Asset keys or passed to raw Asset cleanup.
 
@@ -600,8 +674,8 @@ real traffic data justifies revising them.
 | 3D viewer load success rate | 98% | Allows for real-world asset/network failures without masking a systemic regression. |
 | Preview queue oldest-job age | 10 minutes | Matches `PREVIEW_RENDER_TIMEOUT_MS`-scale expectations for the preview worker. |
 
-The GitHub Actions workflow `Production Health Check` runs public VPS
-live/ready, Worker and frontend probes every 15 minutes, with three retries and
+The GitHub Actions workflow `Production Health Check` is configured to run
+public VPS live/ready, Worker and frontend probes every 15 minutes, with three retries and
 a deduplicated owner-assigned incident issue. It runs only on the repository's
 `uptime-monitor` self-hosted runner because the private repository consumed its
 GitHub Free hosted-runner allowance. The runner is a dedicated non-root VPS
@@ -617,8 +691,11 @@ observation before compliance is claimed. A manual dispatch with
 `[test] Production uptime incident`, and does not contact a failed production
 service. Close that test issue only after recording the workflow evidence. On
 2026-09-05 the healthy dispatch passed, and the controlled dispatch created and
-assigned test issue `#33`; it was then closed with an audit comment. The monitor
-is operational, but it does not establish the 30-day availability SLO yet.
+assigned test issue `#33`; it was then closed with an audit comment. The runner
+was recovered on 2026-10-15 and two queued scheduled probes passed. Its new
+30-second restart policy is in
+`deploy/systemd/actions-runner-uptime-monitor.service.d/recovery.conf`.
+The earlier monitoring gap still prevents a 30-day availability claim.
 
 ## Error monitoring (OPS-002/O3) — production verified 2026-09-05
 
@@ -1132,9 +1209,10 @@ release checklist; this desktop evidence does not replace it.
 
 Roll out in two reversible steps: first publish only complete derivatives and
 enable adaptive selection (the content recommendation can cap HIGH); then
-enable Viewer streaming after the approved 8 GB device evidence. The current
-topology has no isolated application staging backend, and these Vite flags are
-global per artifact rather than a percentage canary. Keep the previous immutable
+enable Viewer streaming after the approved 8 GB device evidence. The isolated
+staging API exists; verify its candidate frontend and dedicated asset origin
+before using it for Viewer evidence. These Vite flags are global per artifact
+rather than a percentage canary. Keep the previous immutable
 artifact ready and roll back by rebuilding it or setting
 `VITE_SHOWROOM_STREAMING_ENABLED=false`; do not delete source or derivative
 assets. Viewer telemetry is allowlisted/aggregated only (`ready`, `degraded`,
@@ -1417,7 +1495,10 @@ overrides that duration). Do not work around this guard by invoking the script
 without its environment flag; use a separately named, explicitly approved
 production read-only procedure when production evidence is required.
 
-There is currently no isolated application staging backend. Do not point these
+The isolated VPS staging API is healthy at `127.0.0.1:4100` and its Customer
+capabilities are all false (verified 2026-10-15). Its existence does not prove a
+matching frontend build, a usable staging hostname or a dedicated public asset
+Worker. Verify those separately before using the scripts. Do not point these
 commands at production or bypass their guard. For editor/runtime releases, run
 the local full gate and accepted-device evidence first, perform the approved
 production read-only health/critical-flow check, and retain the prior artifact
