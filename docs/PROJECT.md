@@ -1,7 +1,8 @@
 # Project
 
 Last verified: 2026-10-15, using local checks, anonymous production requests,
-an isolated browser, VPS/GitHub inspection and operational recovery. Local and
+an isolated browser, VPS/GitHub inspection and operational recovery. An
+authenticated Admin GLB upload reached READY after clock recovery. Local and
 downloaded off-site backup restore drills passed. Authenticated Customer
 transactions and the full release gate were not rerun.
 
@@ -48,6 +49,15 @@ dump, encrypted off-site upload and retention; local and downloaded/decrypted
 off-site restores each verified 64 public tables in disposable databases.
 See `OPERATIONS.md` for the configuration and `ROADMAP.md` for remaining
 acceptance evidence.
+
+Admin direct uploads are working after the clock correction: isolated Chromium
+received R2 PUT 200, upload completion 200/COMPLETED and a READY model Asset,
+with no CSP violations. A signature issued 38 hours in the past reproduced R2
+403 `ExpiredRequest` without CORS response headers; a fresh signed read and PUT
+preflight succeeded. The three failed `GIAPHONG5.glb` sessions predate recovery;
+the customer's original file has not been retried. A 472-byte unlinked diagnostic
+model named `ops-upload-verification-20261015` remains in the Admin library under
+the existing guarded cleanup policy.
 
 ## Current implementation
 

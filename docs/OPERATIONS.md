@@ -106,7 +106,7 @@ isolated Chromium without JavaScript exceptions. Login/registration expose the
 Google link; profile/security/privacy/community require sign-in. Anonymous
 profile, export, sessions, avatar, library, activity and Admin requests return
 401 with request IDs. Sampled public Product review and Showroom comment lists
-return 200. No registration, email, OAuth initiation/callback, login, avatar
+return 200. No Customer registration, email, OAuth initiation/callback, login, avatar
 upload, contribution, moderation or account closure was performed.
 
 Operational recovery verified on 2026-10-15:
@@ -881,6 +881,31 @@ row before returning. Local dev DB backfilled clean: 748 usage rows,
 reconciliation confirms 0 missing / 0 stale.
 
 ## Asset and preview operations
+
+### Direct upload fails before completion
+
+`Direct upload failed` is the browser XMLHttpRequest network-error message;
+an exposed HTTP failure instead includes its status. Inspect CSP, the R2 PUT
+preflight and the signed request's issue/expiry times before changing CORS.
+Do not log presigned URLs, cookies or storage credentials.
+
+Production verification on 2026-10-15 found three unfinished
+`GIAPHONG5.glb` sessions created before the VPS clock correction. A signed R2
+read issued with the old 38-hour offset reproduced 403 `ExpiredRequest`, with
+no `Access-Control-Allow-Origin` header; the browser can therefore surface
+this as a generic network error. A fresh signed read returned 206 and the PUT
+preflight returned 204, allowing the production origin and both `content-type`
+and `if-none-match`. No CORS or CSP change was needed.
+
+After verifying the host's external time reference, close the failed upload
+dialog, reopen it and select the file again to obtain a fresh upload capability.
+Do not reuse the expired signed URL. An isolated Chromium Admin smoke after
+recovery uploaded a valid 472-byte GLB: R2 PUT 200, completion 200/COMPLETED,
+Asset READY and no CSP violations. Public Worker read-back returned 206 with
+the expected GLB header and declared length. The unlinked diagnostic model
+`ops-upload-verification-20261015` is retained under the guarded cleanup policy;
+the customer's 15,575,484-byte source file has not been retried. Leave the old
+sessions to the approved reconciliation path below.
 
 ### Preview Worker V2 rollout
 
