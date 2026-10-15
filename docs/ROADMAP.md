@@ -5,17 +5,22 @@ the current contract is in `PROJECT.md`.
 
 ## P0 — Before staging or production confidence
 
-- Before integration, preserve the green local full-gate candidate in a clean
-  release branch and require remote CI; never infer push/deploy state from a
-  local checkout. Production is confirmed at `871d4711`, but no green remote
-  CI result was established for that commit.
+- Resolve the existing backend `proxy-addr` critical advisory (IPv4-mapped
+  IPv6 trust-subnet spoofing) and `sharp` high advisory (librsvg
+  CVE-2026-96889), then rerun the complete local release gate and remote CI
+  before a full application release. Do not suppress the audit or infer green
+  CI from frontend checks. The approved UI is deployed at
+  `release-homepage-20261015-23eb2997`; backend/worker runtime remains at
+  `871d4711`, and CI run `38767950683` failed at that audit gate.
 - Observe the HTTPS clock fallback, restored scheduled health probes and daily
   backup chain over a fresh window before claiming 30-day uptime/SLO compliance.
   Review authenticated session/token expiry and Google callbacks after the
   clock correction; server timestamps alone cannot date the earlier drift.
-- Carry the executable-bit, backup ordering and recovery configuration changes
-  into the next reviewed source release. Verify script permissions and runner
-  restart settings after extraction; do not regress the repaired VPS state.
+- Preserve the repaired executable bits, backup ordering, recovery
+  configuration and runner restart settings during future releases. The
+  homepage source archive includes the recovery changes and extraction
+  verified the deployment/off-site-backup executables; the UI-only operation
+  did not reinstall system units or restart the runner.
 - Reconcile all seven enabled production Customer capabilities with their
   required evidence and release-owner intent, especially avatar cleanup and
   Google callbacks. Staging currently has all seven false; its earlier smoke

@@ -218,14 +218,28 @@ the previous release's Compose file with its tag and
 `current` back to that directory. A failed application-wide gate remains a
 failed gate; record its cause and the scope retained by the UI-only release.
 
-The active release verified on 2026-10-15 is
-`release-notes-toolbar-fix-20260925T001700Z-871d4711`. The `current` symlink,
-`.release-tag` and API/frontend/preview-worker image tags agree. Product
-background configuration, Admin Release Notes and account-capability router
-source samples match the local checkout after LF normalization. This is a
-sampled source comparison, not a complete artifact attestation. The latest
-three CI runs returned by GitHub are failures on other commits; no green remote
-CI result was established for `871d4711`.
+The active source/frontend release verified on 2026-10-15 is
+`release-homepage-20261015-23eb2997`, from commit
+`23eb299717c3119b118bff69655823fe3114dd6e`. The uploaded Git archive SHA-256 is
+`2abd3ce2f20b3cc344f1454b33da3e0d88f9c3f6f6502119c7448e1d1af97bdf`.
+The `current` symlink, `.release-tag` and running frontend image agree. The
+loopback canary, active frontend and public HTML matched, including entry
+`/assets/index-BJOn2D4q.js`. Frontend health and API readiness passed; all
+non-frontend production and staging container IDs matched their pre-release
+values. API and preview worker retain their `871d4711` images. Their aliases
+under the new Compose release tag reference the same image IDs; inspect
+`.inherited-runtime-images.tsv` for provenance. No migration, seed or data
+write was part of this deployment.
+
+The previous UI remains available as
+`release-notes-toolbar-fix-20260925T001700Z-871d4711` for frontend-only rollback
+using the procedure above. The source branch is
+`codex/landing-release-20261015`; subsequent test/documentation commits do not
+change the released frontend files. Remote CI run `38767950683` and the local
+full release gate failed on existing backend `proxy-addr` (critical) and `sharp`
+(high) advisories. The frontend production audit had no high/critical finding.
+Frontend lint, i18n, unit/component tests, browser checks and build/bundle gates
+passed separately; do not report this as a green application-wide gate.
 
 `vuhera-backup.timer` runs daily at 02:15 Asia/Ho_Chi_Minh and keeps 14 days
 locally. It runs as root solely because the production environment file is

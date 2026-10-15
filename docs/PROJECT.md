@@ -3,8 +3,10 @@
 Last verified: 2026-10-15, using local checks, anonymous production requests,
 an isolated browser, VPS/GitHub inspection and operational recovery. An
 authenticated Admin GLB upload reached READY after clock recovery. Local and
-downloaded off-site backup restore drills passed. Authenticated Customer
-transactions and the full release gate were not rerun.
+downloaded off-site backup restore drills passed. The approved public homepage
+was released and verified in a production browser. Authenticated Customer
+transactions were not rerun; the application-wide release gate and remote CI
+failed on existing backend dependency advisories (see `ROADMAP.md`).
 
 ## Product and components
 
@@ -29,13 +31,28 @@ Public routes include `/`, `/products`, `/products/:id`, product 3D viewing,
 Admin routes live under `/admin`; Product and Showroom editors are desktop 3D
 workspaces rather than mobile CRUD screens.
 
-The active production release is
-`release-notes-toolbar-fix-20260925T001700Z-871d4711`, confirmed by the `current`
-symlink, release marker and running API/frontend/preview-worker image tags.
-Three sampled source files also match the local checkout after newline
-normalization. Public frontend, API live/ready and asset Worker health requests
-return 200; readiness reports the database healthy. The public catalog returns
-7 Products and 3 Showrooms; these are public totals, not a complete DB inventory.
+The active production source/frontend release is
+`release-homepage-20261015-23eb2997` (source commit `23eb2997`), confirmed by
+the `current` symlink, release marker, frontend image and public HTML. It adds
+the approved editorial homepage, controllable showroom image carousel, discovery
+sections, account entry and full footer. Missing product images stay contained
+inside their card, and the journey link scrolls to its section.
+API, PostgreSQL, preview worker and staging container IDs were preserved; API
+and preview-worker images remain from
+`release-notes-toolbar-fix-20260925T001700Z-871d4711`. No migrations or seed
+commands ran. Inherited image IDs are recorded alongside the release marker.
+Frontend health and API readiness return 200. The production homepage renders
+the new design without JavaScript errors or an initial 3D canvas. The public
+catalog returns 7 Products and 3 Showrooms; these are public totals, not a
+complete DB inventory.
+
+Frontend verification passed: lint, vi/en namespace parity, 1,028 unit tests,
+107 component tests, build and bundle budgets (246.9 KB gzip public catalog,
+214.8 KiB initial public JavaScript). The 22 public-route/title browser checks
+passed, followed by a focused regression check for the native journey anchor
+and a product with no thumbnail. The full release gate remains red on the
+unchanged backend `proxy-addr` and `sharp` advisories; this frontend-only
+deployment does not claim application-wide release acceptance.
 
 All seven Customer capabilities are enabled in production, including Google,
 Community and avatar. This is deployed configuration, not proof of successful
