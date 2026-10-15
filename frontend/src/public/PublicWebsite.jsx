@@ -378,13 +378,13 @@ function LandingPage() {
             </Link>
           </li>
           <li>
-            <Link to="#landing-journey">
+            <a href="#landing-journey">
               <MousePointerClick aria-hidden="true" />
               <span>{t("landing.discoveryJourneyKicker")}</span>
               <h3>{t("landing.discoveryJourneyTitle")}</h3>
               <p>{t("landing.discoveryJourneyDescription")}</p>
               <strong>{t("landing.discoveryJourneyCta")} <ArrowRight aria-hidden="true" /></strong>
-            </Link>
+            </a>
           </li>
         </ul>
       </LandingRevealSection>

@@ -157,7 +157,11 @@ test("landing editorial sections reveal on scroll with aligned product frames an
   await expect(discovery.locator(".public-landing-discovery__list a")).toHaveCount(3);
   await expect(discovery.getByRole("link", { name: /Xem sản phẩm/ })).toHaveAttribute("href", "/products");
   await expect(discovery.getByRole("link", { name: /Xem showroom/ })).toHaveAttribute("href", "/showrooms");
-  await expect(discovery.getByRole("link", { name: /Xem hành trình/ })).toHaveAttribute("href", "/#landing-journey");
+  const journeyLink = discovery.getByRole("link", { name: /Xem hành trình/ });
+  await expect(journeyLink).toHaveAttribute("href", "#landing-journey");
+  await journeyLink.click();
+  await expect(page).toHaveURL(/#landing-journey$/);
+  await expect.poll(() => page.locator("#landing-journey").evaluate((heading) => Math.abs(heading.getBoundingClientRect().top))).toBeLessThan(180);
 
   const footer = page.locator(".public-footer");
   await footer.scrollIntoViewIfNeeded();

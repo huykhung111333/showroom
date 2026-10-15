@@ -197,6 +197,27 @@ starts the application services, verifies API/frontend health and rejects a
 restarting preview worker before atomically switching `current`. Database
 rollback is deliberately not automatic.
 
+A frontend-only refresh is a separate, scoped operation when backend, shared
+contracts, Compose configuration and dependency locks are unchanged from the
+running application. Hold the same `shared/deploy.lock`, verify the immutable
+source archive checksum and record the previous release and all running
+container/image IDs. Build only `frontend`, probe its health, index and static
+assets in a temporary container bound to VPS loopback, then activate it with
+`up -d --no-deps --no-build frontend`. Verify frontend health, API readiness,
+public HTML and unchanged non-frontend container IDs before atomically switching
+`current`. Do not run migrations or seed commands for this operation.
+
+Because Compose uses one `RELEASE_TAG`, alias the existing `api`, `migrate` and
+`preview-worker` image IDs under the new tag without rebuilding or restarting
+them. Record their original release and exact IDs in
+`.inherited-runtime-images.tsv`, with `.source-commit` and `.release-scope` next
+to `.release-tag`; a new tag alone does not prove a backend upgrade. Keep the
+previous frontend image and source directory. To roll back just this UI, run
+the previous release's Compose file with its tag and
+`up -d --no-deps --no-build frontend`, verify health, and atomically point
+`current` back to that directory. A failed application-wide gate remains a
+failed gate; record its cause and the scope retained by the UI-only release.
+
 The active release verified on 2026-10-15 is
 `release-notes-toolbar-fix-20260925T001700Z-871d4711`. The `current` symlink,
 `.release-tag` and API/frontend/preview-worker image tags agree. Product
