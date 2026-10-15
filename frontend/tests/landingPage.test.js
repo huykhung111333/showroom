@@ -138,7 +138,7 @@ describe("redesigned public landing page", () => {
     assert.ok(source.includes("public-landing-discovery__list"));
     assert.ok(source.includes('to="/products"'));
     assert.ok(source.includes('to="/showrooms"'));
-    assert.ok(source.includes('to="#landing-journey"'));
+    assert.ok(source.includes('href="#landing-journey"'));
     assert.ok(styles.includes(".public-site--landing .public-landing-discovery__list"));
     assert.match(vietnameseTranslations, /"discoveryTitle": "Chọn cách bạn muốn khám phá"/);
     assert.match(englishTranslations, /"discoveryTitle": "Choose how you want to explore"/);
