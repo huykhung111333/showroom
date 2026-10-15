@@ -6451,7 +6451,7 @@ code {
 
 .public-site--landing .public-landing-products-layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: clamp(1rem, 2vw, 1.5rem); }
 .public-site--landing .public-landing-product-card { display: grid; align-content: start; gap: 0.75rem; min-width: 0; }
-.public-site--landing .public-landing-product-card > a { display: block; aspect-ratio: 4 / 5; overflow: hidden; background: var(--landing-paper-deep); }
+.public-site--landing .public-landing-product-card > a { position: relative; display: block; aspect-ratio: 4 / 5; overflow: hidden; background: var(--landing-paper-deep); }
 .public-site--landing .public-landing-product-card > a img { width: 100%; height: 100%; object-fit: cover; transition: transform 200ms ease; }
 .public-site--landing .public-landing-product-card > a:hover img,
 .public-site--landing .public-landing-product-card > a:focus-visible img { transform: scale(1.02); }

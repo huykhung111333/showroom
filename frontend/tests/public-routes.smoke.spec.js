@@ -135,6 +135,12 @@ test("landing layout adapts to mobile and disables decorative transitions for re
 
 test("landing editorial sections reveal on scroll with aligned product frames and a full footer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route("**/api/products?*", async (route) => {
+    const response = await route.fetch();
+    const catalog = await response.json();
+    catalog.data[0] = { ...catalog.data[0], thumbnailUrl: null, visual: null };
+    await route.fulfill({ response, json: catalog });
+  });
   await page.goto("/");
 
   const productsSection = page.locator(".public-landing-products");
@@ -150,6 +156,12 @@ test("landing editorial sections reveal on scroll with aligned product frames an
   expect(firstFrame).not.toBeNull();
   expect(lastFrame).not.toBeNull();
   expect(Math.abs((firstFrame.height / firstFrame.width) - (lastFrame.height / lastFrame.width))).toBeLessThan(0.01);
+  const fallbackOverflow = await page.locator(".public-landing-product-card .public-card-visual-fallback").first().evaluate((fallback) => {
+    const frame = fallback.parentElement.getBoundingClientRect();
+    const visual = fallback.getBoundingClientRect();
+    return Math.max(...["x", "y", "width", "height"].map((key) => Math.abs(visual[key] - frame[key])));
+  });
+  expect(fallbackOverflow).toBeLessThan(1);
 
   const discovery = page.locator(".public-landing-discovery");
   await discovery.scrollIntoViewIfNeeded();
