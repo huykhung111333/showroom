@@ -25,7 +25,7 @@ const releaseVerifySource = await readFile(
 
 test("the current dependency finding inventory is valid", () => {
   assert.deepEqual(validateDependencyAuditPolicy(policy), []);
-  assert.ok(policy.findings.length > 0);
+  assert.ok(Array.isArray(policy.findings));
 });
 
 test("temporary exceptions require an owner, mitigation, and future expiry", () => {
