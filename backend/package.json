@@ -100,6 +100,10 @@
   "overrides": {
     "sharp": "$sharp",
     "mysql2": "^3.24.3",
-    "fast-uri": "3.1.7"
+    "fast-uri": "^3.1.8",
+    "effect": "^3.22.6",
+    "nodemon": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

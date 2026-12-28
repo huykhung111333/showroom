@@ -1,10 +1,58 @@
 # Showroom
 
-Production-oriented 3D showroom application.
+[![CI](https://github.com/huykhung111333/showroom/actions/workflows/ci.yml/badge.svg)](https://github.com/huykhung111333/showroom/actions/workflows/ci.yml)
+
+A full-stack web platform for building and publishing interactive 3D product
+showrooms. Visitors explore products and multi-product spaces in the browser;
+operators author scenes, manage assets and publish them from an Admin workspace.
+
+## Highlights
+
+- **3D experience:** React Three Fiber viewers and editors with product variants,
+  HDR environments, hotspots, guided tours and intro animations.
+- **Authoring workflow:** draft autosave, optimistic revision conflicts, undo/redo,
+  publish review and restorable draft history.
+- **Backend:** Express and Prisma on PostgreSQL, strict Zod validation,
+  session-cookie auth with CSRF protection, roles and audit attribution.
+- **Asset pipeline:** Cloudflare R2 storage behind an allowlisting Worker with HTTP
+  Range support, plus a background preview-render worker.
+- **Quality and operations:** unit, integration and end-to-end tests, a CI release
+  gate with dependency audit and bundle checks, Docker Compose deployment.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, Vite, Three.js, React Three Fiber, Drei, Zustand |
+| Backend | Node.js, Express 5, Prisma 7, PostgreSQL, Zod |
+| Edge and storage | Cloudflare Workers, R2 |
+| Testing and delivery | node:test, Vitest, Playwright, GitHub Actions, Docker |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React + R3F<br/>public viewers and Admin"] -->|REST| API["Express API"]
+  API --> DB[("PostgreSQL")]
+  API -->|upload and manage| R2[("Cloudflare R2")]
+  UI -->|public assets| CF["Asset proxy Worker"] --> R2
+  W["Preview worker"] --> DB
+  W --> R2
+```
+
+## Engineering challenges
+
+- **A hung model or HDR request:** one scene lifecycle controller sits above
+  Canvas/Suspense. A failed model can be retried in place, a failed HDR falls back
+  to a studio environment, and stale callbacks are ignored.
+- **Bundle weight:** catalog and detail routes keep Three.js out of their static
+  import graph, and a manifest check in the release gate enforces it.
+- **Concurrent editing:** saves carry a revision number, so a stale draft cannot
+  silently overwrite a newer one.
+
+## Repository layout
 
 Showroom supports standalone product experiences and multi-product 3D spaces.
-Operators can manage products, variants, environments, assets, hotspots, tours,
-intro animations, and published showroom layouts through the Admin UI.
 
 Deployable units:
 
@@ -82,8 +130,8 @@ npm test
 
 ## Runtime Summary
 
-- Frontend and API are served from the same production origin on the VPS:
-  `https://vuherastudio.cloud`.
+- In the reference deployment, frontend and API share one origin on a VPS. There
+  is currently no public live demo.
 - PostgreSQL runs on that VPS; the deployment procedure and health checks are
   documented in `docs/OPERATIONS.md`.
 - Assets are stored locally for development or in Cloudflare R2 for production.

@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     services:
@@ -92,11 +92,10 @@ jobs:
           # from accumulating R3F work and timing out before all 82 flows run.
           RELEASE_SKIP_E2E: "1"
 
-      # Read-only smoke test against production — only runs when BACKEND_URL is
-      # configured as a repository secret. Skipped automatically on forks and
-      # branches that do not have access to the secret.
+      # Read-only smoke test against production. Opt-in: set the repository
+      # variable PRODUCTION_SMOKE to "true" once a production target exists.
       - name: Run read-only smoke test (production)
-        if: env.BACKEND_URL != ''
+        if: vars.PRODUCTION_SMOKE == 'true'
         env:
           BACKEND_URL: ${{ secrets.BACKEND_URL }}
           WORKER_URL: ${{ secrets.WORKER_URL }}
@@ -112,7 +111,7 @@ jobs:
 
   e2e:
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false

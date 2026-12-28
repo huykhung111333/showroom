@@ -600,25 +600,15 @@ real traffic data justifies revising them.
 | 3D viewer load success rate | 98% | Allows for real-world asset/network failures without masking a systemic regression. |
 | Preview queue oldest-job age | 10 minutes | Matches `PREVIEW_RENDER_TIMEOUT_MS`-scale expectations for the preview worker. |
 
-The GitHub Actions workflow `Production Health Check` runs public VPS
-live/ready, Worker and frontend probes every 15 minutes, with three retries and
-a deduplicated owner-assigned incident issue. It runs only on the repository's
-`uptime-monitor` self-hosted runner because the private repository consumed its
-GitHub Free hosted-runner allowance. The runner is a dedicated non-root VPS
-service with no Docker group access, no Linux capabilities, a private `/tmp`,
-read-only system paths, and a writable runner directory only; this workflow does
-not check out repository code and uses only `curl` and Python's standard
-library. Install it with
-`deploy/production/install-github-uptime-runner.sh`, passing the one-hour
-registration token over standard input. No runner token belongs in an
-environment file or repository. These targets require 30 days of production
-observation before compliance is claimed. A manual dispatch with
-`simulate_failure=true` appends a reserved `.invalid` URL, creates a separate
-`[test] Production uptime incident`, and does not contact a failed production
-service. Close that test issue only after recording the workflow evidence. On
-2026-09-05 the healthy dispatch passed, and the controlled dispatch created and
-assigned test issue `#33`; it was then closed with an audit comment. The monitor
-is operational, but it does not establish the 30-day availability SLO yet.
+The GitHub Actions workflow `Production Health Check` probes public live/ready,
+Worker and frontend endpoints with three retries and opens a deduplicated
+owner-assigned incident issue. It is manual-dispatch only: the 15-minute schedule
+is disabled because there is no active production target. It requires a
+self-hosted runner labelled `uptime-monitor`, installed with
+`deploy/production/install-github-uptime-runner.sh` (registration token over
+standard input; never stored in an environment file or the repository). Before
+re-enabling the schedule, update the probe URLs and confirm the runner is online.
+The availability targets above are not being measured.
 
 ## Error monitoring (OPS-002/O3) — production verified 2026-09-05
 
